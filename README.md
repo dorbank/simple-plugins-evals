@@ -68,8 +68,17 @@ The exit code is **0** for a completed suite that meets any requested threshold,
 
 ## Development
 
+The CLI, backend adapters, and graders live in [simple_evals.py](simple_evals.py). The demo’s test cases live in [demo/suite.json](demo/suite.json), with the project fixture and shared skill alongside it.
+
 ```sh
 python3 -m unittest discover -s tests -v
 ```
 
-The automated tests simulate CLI responses and make zero model calls. Simple Evals is an independent project released under the [MIT License](LICENSE).
+The automated tests simulate both CLIs and make zero model calls. [GitHub Actions](.github/workflows/tests.yml) runs them and verifies CLI installation on Python 3.10 and 3.13.
+
+### Live verification
+
+- **Codex:** The `duplicate-charge` demo case passed with the skill and failed its acceptance check without the skill in one live pair using GPT‑6.2 Sol.
+- **Claude Code:** The CLI accepted the runner flags and returned a structured authentication error. The automated tests cover a successful run and a failed run. An authenticated run of the same demo case is still pending. See [Try the demo](#try-the-demo) for the credential options.
+
+Simple Evals is an independent project released under the [MIT License](LICENSE).
