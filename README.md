@@ -4,7 +4,7 @@ What changes when you give an agent one skill, plugin, or tool? Run the same tas
 
 A customer was charged twice. Codex routed the ticket to `billing` with `high` urgency. Claude Code chose `billing` with `medium` urgency. The support team's policy calls for `cedar` and `next-day`. With the routing skill enabled, **both agents returned the required pair**.
 
-[![Recorded comparison of Codex and Claude Code on five support tickets](docs/comparison.png)](docs/sample-report.html)
+[![Recorded comparison of Codex and Claude Code on five support tickets](docs/comparison.png)](https://github.com/dorbank/simple-evals/releases/download/v0.2.0/sample-report.html)
 
 ## Try it in 30 seconds
 
@@ -16,7 +16,7 @@ cd simple-evals
 python3 demo.py --open
 ```
 
-Expand **duplicate-charge** in the report to see the prompt, expected JSON, and both agents’ answers. Omit `--open` on a headless machine. In this run, each agent went from **0/5 to 5/5** on five fictional tickets, with one trial per case and arm. The invented queue names make policy access easy to demonstrate. Use repeated trials on your own tasks to estimate the effect in production. [Download the standalone HTML report](https://github.com/dorbank/simple-evals/raw/refs/heads/main/docs/sample-report.html?download=1)
+Expand **duplicate-charge** in the report to see the prompt, expected JSON, and both agents’ answers. Omit `--open` on a headless machine. In this run, each agent went from **0/5 to 5/5** on five fictional tickets, with one trial per case and arm. The invented queue names make policy access easy to demonstrate. Use repeated trials on your own tasks to estimate the effect in production. [Download the standalone HTML report](https://github.com/dorbank/simple-evals/releases/download/v0.2.0/sample-report.html)
 
 For a second demo, run `python3 demo.py pickup`. The customer has a ticket number. With the dispatch tool enabled, both agents found the depot **Alder Quay** and the pickup code **KITE-6031**. Without it, both said they couldn't find the record. [Recorded replies](demo/recordings/pickup.json) · [MCP tool and suite](docs/tools.md)
 
