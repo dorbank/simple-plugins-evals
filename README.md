@@ -4,7 +4,7 @@ What changes when you give an agent one skill, plugin, or tool? Run the same tas
 
 A customer was charged twice. Codex routed the ticket to `billing` with `high` urgency. Claude Code chose `billing` with `medium` urgency. The support team's policy calls for `cedar` and `next-day`. With the routing skill enabled, **both agents returned the required pair**.
 
-[![Recorded comparison of Codex and Claude Code on five support tickets](docs/comparison.png)](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.3.0/sample-report.html)
+[![Recorded comparison of Codex and Claude Code on five support tickets](docs/comparison.png)](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.3.1/sample-report.html)
 
 ## Try it in 30 seconds
 
@@ -16,7 +16,7 @@ cd simple-plugins-evals
 python3 demo.py --open
 ```
 
-Expand **duplicate-charge** in the report to see the prompt, expected JSON, and both agents’ answers. Omit `--open` on a headless machine. In this run, each agent went from **0/5 to 5/5** on five fictional tickets, with one trial per case and arm. The invented queue names make policy access easy to demonstrate. Use repeated trials on your own tasks to estimate the effect in production. [Download the standalone HTML report](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.3.0/sample-report.html)
+Expand **duplicate-charge** in the report to see the prompt, expected JSON, and both agents’ answers. Omit `--open` on a headless machine. In this run, each agent went from **0/5 to 5/5** on five fictional tickets, with one trial per case and arm. The invented queue names make policy access easy to demonstrate. Use repeated trials on your own tasks to estimate the effect in production. [Download the standalone HTML report](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.3.1/sample-report.html)
 
 For a second demo, run `python3 demo.py pickup`. The customer has a ticket number. With the dispatch tool enabled, both agents found the depot **Alder Quay** and the pickup code **KITE-6031**. Without it, both said they couldn't find the record. [Recorded replies](demo/recordings/pickup.json) · [MCP tool and suite](docs/tools.md)
 
@@ -43,7 +43,7 @@ Start a new session and ask **“Use the evaluate-plugin skill to replay the Rel
 The suite check is also available directly from a checkout. It validates the selected cases, fixture, and target configuration, including relative MCP script paths, and prints the trial count. It runs offline without starting an agent or a verifier.
 
 ```sh
-python3 simple_evals.py demo/plugins/suite.json --backend all --runs 1 --check
+python3 simple_plugins_evals.py demo/plugins/suite.json --backend all --runs 1 --check
 ```
 
 The installable workflow and separate static check draw on [PluginEval](https://github.com/wshobson/agents/blob/main/docs/plugin-eval.md). For grading, start from a failure you saw in a trace and encode the observable requirement. The pass-rate change in this project comes from applying that check to both arms. [Trace-based evals](https://github.com/wshobson/agents/blob/main/evals/README.md#trace-based-evals)
@@ -51,7 +51,7 @@ The installable workflow and separate static check draw on [PluginEval](https://
 ## Run it live
 
 ```sh
-python3 simple_evals.py demo/portable.json --backend both --case duplicate-charge --runs 1
+python3 simple_plugins_evals.py demo/portable.json --backend both --case duplicate-charge --runs 1
 ```
 
 This makes four calls, one per arm on each local CLI. Select `codex` or `claude` to make just two. With a configured Amazon Bedrock AgentCore Harness, `--backend agentcore` runs the same pair remotely and `--backend all` puts all three in one report.
@@ -102,7 +102,7 @@ Each local trial gets a fresh workspace. Codex and token-authenticated Claude ru
 ## Use it in CI
 
 ```sh
-python3 simple_evals.py demo/portable.json --backend codex --runs 3 \
+python3 simple_plugins_evals.py demo/portable.json --backend codex --runs 3 \
   --min-with 0.66 --min-delta 0 --out results
 ```
 
@@ -123,4 +123,4 @@ Local skills, plugins, MCP servers, and verifier commands should be trusted. For
 python3 -m unittest discover -s tests -v
 ```
 
-Tests run locally without model calls. Install the optional AgentCore extra to include the real SDK transport test. Install the runner with `pip install .` to use `simple-plugins-evals` from another checkout. The original `simple-evals` command remains available. [MIT license](LICENSE)
+Tests run locally without model calls. Install the optional AgentCore extra to include the real SDK transport test. Install the runner with `pip install .` to use `simple-plugins-evals` from another checkout. [MIT license](LICENSE)

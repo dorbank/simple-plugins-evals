@@ -11,8 +11,8 @@
 **Run it live.** To repeat one pair per CLI, run the following from the repository root. The local code and checks are the same ones used to produce the recordings.
 
 ```sh
-python3 simple_evals.py demo/portable.json --backend both --case duplicate-charge --runs 1
-python3 simple_evals.py demo/tools/suite.json --backend both --case replacement-pickup --runs 1
+python3 simple_plugins_evals.py demo/portable.json --backend both --case duplicate-charge --runs 1
+python3 simple_plugins_evals.py demo/tools/suite.json --backend both --case replacement-pickup --runs 1
 ```
 
 For the file-writing version, use `demo/suite.json` with a local CLI. For a configured AgentCore Harness, use `demo/portable.json --backend agentcore`. [Dispatcher](project/) · [Managed setup](../docs/agentcore.md)

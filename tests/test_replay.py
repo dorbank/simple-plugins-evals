@@ -7,7 +7,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 import demo
-from simple_evals import read_json, write_json
+from simple_plugins_evals import read_json, write_json
 
 
 class ReplayTests(unittest.TestCase):

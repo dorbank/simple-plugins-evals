@@ -4,7 +4,7 @@ import unittest
 from xml.etree import ElementTree as ET
 
 from eval_reports import gate_exit_code, write_reports
-from simple_evals import arm_scores
+from simple_plugins_evals import arm_scores
 
 
 class ReportTests(unittest.TestCase):

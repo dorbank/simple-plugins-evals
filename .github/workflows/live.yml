@@ -47,7 +47,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ inputs.backend == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           AGENTCORE_HARNESS_ARN: ${{ vars.AGENTCORE_HARNESS_ARN }}
         run: |
-          python simple_evals.py demo/portable.json --backend "$EVAL_BACKEND" \
+          python simple_plugins_evals.py demo/portable.json --backend "$EVAL_BACKEND" \
             --case duplicate-charge --runs 1 --min-with 1 --min-delta 0 --out results
       - if: ${{ !cancelled() && hashFiles('results/summary.md') != '' }}
         run: cat results/summary.md >> "$GITHUB_STEP_SUMMARY"

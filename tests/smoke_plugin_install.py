@@ -37,7 +37,7 @@ def smoke(backend, source):
         skill = root / "skills" / "evaluate-plugin" / "SKILL.md"
         if not skill.is_file():
             raise ValueError(f"Skill missing from {root}")
-        print(run(sys.executable, root / "simple_evals.py", root / "demo/plugins/suite.json",
+        print(run(sys.executable, root / "simple_plugins_evals.py", root / "demo/plugins/suite.json",
                   "--check", "--backend", "all", "--runs", "1"))
         run(sys.executable, root / "demo.py", "release", "--out", "report", "--min-with", "1")
         summary = json.loads((home / "report" / "summary.json").read_text())

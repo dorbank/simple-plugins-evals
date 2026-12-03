@@ -22,7 +22,7 @@ Choose a supported region and an execution role that trusts AgentCore and can in
 ```sh
 export HARNESS_EXECUTION_ROLE_ARN='arn:aws:iam::ACCOUNT:role/ROLE'
 export AGENTCORE_HARNESS_ARN="$(aws bedrock-agentcore-control create-harness \
-  --harness-name SimpleEvals \
+  --harness-name SimplePluginsEvals \
   --execution-role-arn "$HARNESS_EXECUTION_ROLE_ARN" \
   --memory '{"disabled":{}}' \
   --max-iterations 8 --max-tokens 2048 --timeout-seconds 120 \

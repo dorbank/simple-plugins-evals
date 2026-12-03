@@ -6,15 +6,15 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import simple_evals as ev
+import simple_plugins_evals as ev
 
 
 SUITE = Path(__file__).resolve().parents[1] / "demo/suite.json"
 
 
 class ClaudeLoginTests(unittest.TestCase):
-    @patch("simple_evals.shutil.which", return_value="/bin/claude")
-    @patch("simple_evals.subprocess.run")
+    @patch("simple_plugins_evals.shutil.which", return_value="/bin/claude")
+    @patch("simple_plugins_evals.subprocess.run")
     def test_stored_login_is_checked_by_the_cli(self, run, which):
         run.return_value = subprocess.CompletedProcess([], 0, '{"loggedIn":true}')
         with patch.dict(os.environ, {"HOME": "/test/home", "CLAUDE_CONFIG_DIR": "/test/profile"}, clear=True):
@@ -25,8 +25,8 @@ class ClaudeLoginTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["env"]["CLAUDE_CONFIG_DIR"], "/test/profile")
         self.assertIn("--restricted", command)
 
-    @patch("simple_evals.shutil.which", return_value="/bin/claude")
-    @patch("simple_evals.subprocess.run")
+    @patch("simple_plugins_evals.shutil.which", return_value="/bin/claude")
+    @patch("simple_plugins_evals.subprocess.run")
     def test_env_auth_takes_precedence_and_signed_out_has_setup_hint(self, run, which):
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test"}, clear=True):
             self.assertFalse(ev.find_runtime("claude", None).native_claude)

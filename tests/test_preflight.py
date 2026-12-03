@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class PreflightTests(unittest.TestCase):
     def test_no_credential_or_executable_needed_for_any_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
-            run = subprocess.run([sys.executable, ROOT / "simple_evals.py", ROOT / "demo/plugins/suite.json",
+            run = subprocess.run([sys.executable, ROOT / "simple_plugins_evals.py", ROOT / "demo/plugins/suite.json",
                                   "--backend", "all", "--runs", "2", "--check"], cwd=tmp,
                                  env={"HOME": tmp, "PATH": ""}, capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
@@ -31,7 +31,7 @@ class PreflightTests(unittest.TestCase):
             suite.update(workspace="empty", target={"tool": "tool"})
             path = root / "suite.json"
             path.write_text(json.dumps(suite))
-            run = subprocess.run([sys.executable, ROOT / "simple_evals.py", path, "--check"], cwd=tmp,
+            run = subprocess.run([sys.executable, ROOT / "simple_plugins_evals.py", path, "--check"], cwd=tmp,
                                  capture_output=True, text=True)
             self.assertEqual(run.returncode, 2)
             self.assertIn("missing.py", run.stderr)

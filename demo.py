@@ -5,7 +5,7 @@ import argparse
 from pathlib import Path
 import webbrowser
 
-from simple_evals import comparison, finish_run, grade, load_suite, read_json, result_directory, write_json
+from simple_plugins_evals import comparison, finish_run, grade, load_suite, read_json, result_directory, write_json
 
 
 DEMO = Path(__file__).resolve().parent / "demo"

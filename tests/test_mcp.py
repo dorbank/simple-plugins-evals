@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
-import simple_evals as ev
+import simple_plugins_evals as ev
 
 
 SUITE = Path(__file__).resolve().parents[1] / "demo/tools/suite.json"

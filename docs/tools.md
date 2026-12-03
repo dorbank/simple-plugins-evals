@@ -5,7 +5,7 @@ A customer has ticket `RMA-2047` and needs a pickup depot and code. The only cop
 From the repo root, run one pair with an authenticated CLI.
 
 ```sh
-python3 simple_evals.py demo/tools/suite.json --backend codex --case replacement-pickup
+python3 simple_plugins_evals.py demo/tools/suite.json --backend codex --case replacement-pickup
 ```
 
 Use `--backend claude` for Claude Code or `--backend both` for a side-by-side comparison. To see how an answer was produced, inspect its `trace.jsonl` for `lookup_dispatch`. To repeat both tickets in CI, use `--runs 3 --min-with 1`. [Suite](../demo/tools/suite.json) · [Dispatch server](../demo/tools/dispatch/server.py)
@@ -33,7 +33,7 @@ Use `target.plugins` for native plugin skills. Claude Code’s plugin trials dis
 A feature release has reached 10% of customers. Should its release note go out to everyone? The Release Desk plugin supplies the publisher’s accepted channel and audience values. Codex installs it from a temporary marketplace and Claude Code loads its directory. Both use the same bundled skill and JSON check. AgentCore can evaluate the published skill separately through its Harness skill interface. [Plugin suite](../demo/plugins/suite.json) · [Plugin files](../demo/plugins/release-desk/)
 
 ```sh
-python3 simple_evals.py demo/plugins/suite.json --backend both
+python3 simple_plugins_evals.py demo/plugins/suite.json --backend both
 ```
 
 The first live run caught a formatting bug. Claude Code picked the right audience and returned the following three lines, including the fences. The publisher’s JSON parser rejected them.

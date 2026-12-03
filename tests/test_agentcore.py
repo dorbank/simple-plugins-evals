@@ -8,8 +8,8 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-import simple_evals as runner
-import simple_evals_agentcore as managed
+import simple_plugins_evals as runner
+import simple_plugins_evals_agentcore as managed
 
 
 DEMO = Path(__file__).resolve().parents[1] / "demo" / "portable.json"
@@ -51,7 +51,7 @@ class AgentCoreTests(unittest.TestCase):
         suite = runner.load_suite(path)
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / "report"
-            args = ["simple-evals", str(path), "--backend", "agentcore", "--case", suite.cases[0].id,
+            args = ["simple-plugins-evals", str(path), "--backend", "agentcore", "--case", suite.cases[0].id,
                     "--runs", "1", "--min-with", "1", "--out", str(out)]
             harness = self.harness(client, suite.agentcore)
             with patch.object(sys, "argv", args), patch.object(managed, "connect", return_value=harness), \
