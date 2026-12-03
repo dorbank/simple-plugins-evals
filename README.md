@@ -1,24 +1,52 @@
-# Simple Evals
+# Simple Plugins Evals
 
 What changes when you give an agent one skill, plugin, or tool? Run the same task twice, grade both answers with the same checks, and open them side by side. Use the HTML report for a demo and the same results as a CI gate.
 
 A customer was charged twice. Codex routed the ticket to `billing` with `high` urgency. Claude Code chose `billing` with `medium` urgency. The support team's policy calls for `cedar` and `next-day`. With the routing skill enabled, **both agents returned the required pair**.
 
-[![Recorded comparison of Codex and Claude Code on five support tickets](docs/comparison.png)](https://github.com/dorbank/simple-evals/releases/download/v0.2.0/sample-report.html)
+[![Recorded comparison of Codex and Claude Code on five support tickets](docs/comparison.png)](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.3.0/sample-report.html)
 
 ## Try it in 30 seconds
 
 From a fresh clone, run the demo with Python 3.10+ on macOS or Linux. It regrades real, recorded responses. It needs no installation, account, or API key.
 
 ```sh
-git clone https://github.com/dorbank/simple-evals.git
-cd simple-evals
+git clone https://github.com/dorbank/simple-plugins-evals.git
+cd simple-plugins-evals
 python3 demo.py --open
 ```
 
-Expand **duplicate-charge** in the report to see the prompt, expected JSON, and both agents’ answers. Omit `--open` on a headless machine. In this run, each agent went from **0/5 to 5/5** on five fictional tickets, with one trial per case and arm. The invented queue names make policy access easy to demonstrate. Use repeated trials on your own tasks to estimate the effect in production. [Download the standalone HTML report](https://github.com/dorbank/simple-evals/releases/download/v0.2.0/sample-report.html)
+Expand **duplicate-charge** in the report to see the prompt, expected JSON, and both agents’ answers. Omit `--open` on a headless machine. In this run, each agent went from **0/5 to 5/5** on five fictional tickets, with one trial per case and arm. The invented queue names make policy access easy to demonstrate. Use repeated trials on your own tasks to estimate the effect in production. [Download the standalone HTML report](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.3.0/sample-report.html)
 
 For a second demo, run `python3 demo.py pickup`. The customer has a ticket number. With the dispatch tool enabled, both agents found the depot **Alder Quay** and the pickup code **KITE-6031**. Without it, both said they couldn't find the record. [Recorded replies](demo/recordings/pickup.json) · [MCP tool and suite](docs/tools.md)
+
+## Install the evaluator as a plugin
+
+Install from the project's GitHub marketplace. The plugin bundles the Python runner, recorded demos, and a shared `evaluate-plugin` skill. You can start in another project's directory with Python 3.10+ and your usual CLI.
+
+**Codex**
+
+```sh
+codex plugin marketplace add dorbank/simple-plugins-evals
+codex plugin add simple-plugins-evals@plugin-evals
+```
+
+**Claude Code**
+
+```sh
+claude plugin marketplace add dorbank/simple-plugins-evals
+claude plugin install simple-plugins-evals@plugin-evals
+```
+
+Start a new session and ask **“Use the evaluate-plugin skill to replay the Release Desk demo and show me the failed baseline check.”** In Claude Code you can also use `/simple-plugins-evals:evaluate-plugin`. For your own plugin, try **“Turn this publishing failure into a regression case and check the suite for Codex and Claude Code.”** The skill uses the same runner and report formats as CI. AgentCore remains a remote evaluation target.
+
+The suite check is also available directly from a checkout. It validates the selected cases, fixture, and target configuration, including relative MCP script paths, and prints the trial count. It runs offline without starting an agent or a verifier.
+
+```sh
+python3 simple_evals.py demo/plugins/suite.json --backend all --runs 1 --check
+```
+
+The installable workflow and separate static check draw on [PluginEval](https://github.com/wshobson/agents/blob/main/docs/plugin-eval.md). For grading, start from a failure you saw in a trace and encode the observable requirement. The pass-rate change in this project comes from applying that check to both arms. [Trace-based evals](https://github.com/wshobson/agents/blob/main/evals/README.md#trace-based-evals)
 
 ## Run it live
 
@@ -95,4 +123,4 @@ Local skills, plugins, MCP servers, and verifier commands should be trusted. For
 python3 -m unittest discover -s tests -v
 ```
 
-Tests run locally without model calls. Install the optional AgentCore extra to include the real SDK transport test. Install the runner with `pip install .` to use the `simple-evals` command from another checkout. [MIT license](LICENSE)
+Tests run locally without model calls. Install the optional AgentCore extra to include the real SDK transport test. Install the runner with `pip install .` to use `simple-plugins-evals` from another checkout. The original `simple-evals` command remains available. [MIT license](LICENSE)

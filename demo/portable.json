@@ -1,7 +1,7 @@
 {
   "target": {"skill": "skill/support-policy"},
   "agentcore": {"skill": {"git": {
-    "url": "https://github.com/dorbank/simple-evals",
+    "url": "https://github.com/dorbank/simple-plugins-evals",
     "path": "demo/skill/support-policy"
   }}},
   "workspace": "empty",

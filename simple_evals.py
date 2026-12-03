@@ -215,13 +215,17 @@ def run_command(args, cwd, env, stdout, stderr, timeout):
                 raise
 
 
-def copy_fixture(source, destination):
+def validate_files(source):
     for folder, directories, files in os.walk(source):
         directories[:] = [name for name in directories if name not in COPY_IGNORE(folder, directories)]
         for name in directories + [name for name in files if name not in COPY_IGNORE(folder, files)]:
             item = Path(folder) / name
             if item.is_symlink() or not (item.is_dir() or item.is_file()):
                 raise ValueError(f"Use regular files and directories in eval inputs: {item}")
+
+
+def copy_fixture(source, destination):
+    validate_files(source)
     shutil.copytree(source, destination, ignore=COPY_IGNORE)
 
 
@@ -303,9 +307,7 @@ def private_open(path, flags):
     return os.open(path, flags, 0o600)
 
 
-def prepare_tool(target, trial):
-    folder = (trial / "tool").resolve()
-    copy_fixture(target.path, folder)
+def tool_command(target, folder):
     argv = []
     for argument in target.argv:
         if argument.startswith("./"):
@@ -315,6 +317,12 @@ def prepare_tool(target, trial):
             argument = str(file)
         argv.append(argument)
     return {"command": argv[0], "args": argv[1:]}
+
+
+def prepare_tool(target, trial):
+    folder = (trial / "tool").resolve()
+    copy_fixture(target.path, folder)
+    return tool_command(target, folder)
 
 
 def claude_profile_env():
@@ -559,6 +567,8 @@ def main():
                         help="Evaluate one backend, both local CLIs, or all three (default: codex)")
     parser.add_argument("--case", action="append", help="Run only this case ID. Repeat to select several.")
     parser.add_argument("--runs", type=int, help="Trials per case per arm")
+    parser.add_argument("--check", action="store_true",
+                        help="Validate the suite and print the selected trials without starting agents or verifiers")
     parser.add_argument("--model", help="Model for both arms of a single backend")
     parser.add_argument("--out", type=Path, help="New directory for local results")
     parser.add_argument("--min-with", type=float,
@@ -588,6 +598,22 @@ def main():
                 raise ValueError(f"Configure a target for {backend} in the suite")
         if "agentcore" in backends:
             agentcore.validate_fixture(suite.workspace, cases)
+        if args.check:
+            validate_files(suite.workspace)
+            for target in {suite.targets[backend] for backend in backends if backend != "agentcore"}:
+                validate_files(target.path)
+                if target.kind == "tool":
+                    tool_command(target, target.path)
+            print("Suite configuration is valid.")
+            for backend in backends:
+                target = suite.targets[backend]
+                print(f"  {backend}: {target.name} ({target.kind})")
+            for case in cases:
+                print(f"  {case.id}: {', '.join(next(iter(check)) for check in case.checks)}")
+            count = len(backends) * len(cases) * runs * 2
+            print(f"Planned agent trials: {count} ({len(backends)} backend(s) × {len(cases)} case(s) "
+                  f"× {runs} repetition(s) × 2 arms).")
+            return 0
         runtimes = []
         for backend in backends:
             model = args.model or suite.models.get(backend)

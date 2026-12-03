@@ -2,7 +2,7 @@
   "workspace": "../empty",
   "target": {"plugins": {"codex": "release-desk", "claude": "release-desk"}},
   "agentcore": {"skill": {"git": {
-    "url": "https://github.com/dorbank/simple-evals",
+    "url": "https://github.com/dorbank/simple-plugins-evals",
     "path": "demo/plugins/release-desk/skills/prepare-release-note"
   }}},
   "runs": 1,

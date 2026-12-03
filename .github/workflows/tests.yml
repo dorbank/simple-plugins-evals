@@ -8,6 +8,27 @@ permissions:
   contents: read
 
 jobs:
+  plugin-install:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - backend: codex
+            package: '@openai/codex'
+          - backend: claude
+            package: '@anthropic-ai/claude-code'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the host CLI
+        run: npm install --global "${{ matrix.package }}"
+      - name: Install the plugin and exercise its runner offline
+        run: |
+          mkdir "$RUNNER_TEMP/marketplace"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/marketplace"
+          python3 tests/smoke_plugin_install.py "${{ matrix.backend }}" "$RUNNER_TEMP/marketplace"
+
   tests:
     runs-on: ubuntu-latest
     strategy:
@@ -25,6 +46,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python -m pip install .
       - run: simple-evals --help
+      - run: simple-plugins-evals demo/portable.json --backend all --check
       - name: Regrade recorded responses and check the acceptance threshold
         run: |
           for example in routing pickup release; do

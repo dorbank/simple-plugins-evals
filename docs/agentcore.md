@@ -10,7 +10,7 @@ python3 -m venv .venv
 python -m pip install '.[agentcore]'
 export AGENTCORE_HARNESS_ARN='arn:aws:bedrock-agentcore:REGION:ACCOUNT:harness/ID'
 
-simple-evals demo/portable.json --backend agentcore --case duplicate-charge --runs 1
+simple-plugins-evals demo/portable.json --backend agentcore --case duplicate-charge --runs 1
 ```
 
 This makes two billable invocations. For one report across all three agents, sign in to the local CLIs and change `--backend agentcore` to `--backend all`. Each arm gets its own session and memory actor. The runner uses the Harness’s configured model. To override it with a Bedrock model, set `models.agentcore` in the suite.
@@ -42,7 +42,7 @@ Use an empty local workspace and a self-contained prompt. AgentCore runs in its 
 {
   "target": {"skill": "skill/support-policy"},
   "agentcore": {"skill": {"git": {
-    "url": "https://github.com/dorbank/simple-evals",
+    "url": "https://github.com/dorbank/simple-plugins-evals",
     "path": "demo/skill/support-policy"
   }}}
 }
@@ -53,7 +53,7 @@ Git sources fetch from the published repository. Publish local skill edits befor
 ## Compare a plugin’s portable behavior
 
 ```sh
-simple-evals demo/plugins/suite.json --backend all --case staged-rollout --runs 1
+simple-plugins-evals demo/plugins/suite.json --backend all --case staged-rollout --runs 1
 ```
 
 The Release Desk suite grades the same publication record on all three backends. Codex and Claude Code load their native plugin bundles. The Harness fetches the plugin’s published `prepare-release-note` skill through `agentcore.skill`. Its result measures the policy in that skill. Native manifest loading and plugin hooks are specific to the local clients. [Release Desk suite](../demo/plugins/suite.json)

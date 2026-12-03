@@ -1,0 +1,14 @@
+{
+  "name": "plugin-evals",
+  "owner": {
+    "name": "dorbank"
+  },
+  "plugins": [
+    {
+      "name": "simple-plugins-evals",
+      "source": "./",
+      "description": "Create and run paired evaluations for agent skills, plugins and MCP tools."
+    }
+  ],
+  "description": "Evaluate agent capabilities in chat or CI."
+}

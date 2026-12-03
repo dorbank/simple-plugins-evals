@@ -1,4 +1,4 @@
-"""Render self-contained browser and CI reports from a Simple Evals summary."""
+"""Render self-contained browser and CI reports from a Simple Plugins Evals summary."""
 
 from collections import defaultdict
 from fractions import Fraction
@@ -136,7 +136,7 @@ def _markdown(summary, min_with, min_delta):
 
 
 def _junit(summary, min_with, min_delta):
-    root = ET.Element("testsuites", name="Simple Evals")
+    root = ET.Element("testsuites", name="Simple Plugins Evals")
     totals = dict(tests=0, failures=0, errors=0)
     for backend, run in summary["backends"].items():
         suite = ET.SubElement(root, "testsuite", name=_name(backend))
@@ -369,8 +369,8 @@ def _html(out, summary, min_with, min_delta):
     mode, source = _provenance(summary)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title} · Simple Evals</title><style>{STYLE}</style></head>
-<body><div class="shell"><div class="mast"><span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span>Simple Evals</span><span class="pill">{mode}</span></div>
+<title>{title} · Simple Plugins Evals</title><style>{STYLE}</style></head>
+<body><div class="shell"><div class="mast"><span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span>Simple Plugins Evals</span><span class="pill">{mode}</span></div>
 <main><header><p class="kicker">Capability comparison</p><h1>{title}</h1>
 <p class="meta"><span>{source}</span><span>{_plural(len(case_names), "case")}</span><span>{_plural(summary["runs_per_arm"], "trial")} per arm</span></p></header>
 <section class="overview" aria-labelledby="overall"><h2 id="overall">Pass rate by backend</h2>{lanes}</section>{gate_html}
