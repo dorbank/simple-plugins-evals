@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "simple-plugins-evals"
-version = "0.3.1"
+version = "0.4.0"
 description = "Compare skills, plugins and tools across Codex, Claude Code and Amazon Bedrock AgentCore."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,7 +14,6 @@ agentcore = ["boto3>=1.44.18"]
 
 [project.scripts]
 simple-plugins-evals = "simple_plugins_evals:main"
-simple-evals = "simple_plugins_evals:main"
 
 [tool.setuptools]
-py-modules = ["simple_plugins_evals", "simple_evals", "eval_reports", "simple_plugins_evals_agentcore"]
+py-modules = ["simple_plugins_evals", "eval_reports", "simple_plugins_evals_agentcore"]
