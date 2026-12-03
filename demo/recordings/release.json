@@ -1,0 +1,26 @@
+{
+  "captured": "2026-12-03",
+  "prompts": {
+    "staged-rollout": "Prepare the publication record for release note EXP-1842. Scheduled CSV exports are live for 10% of customer teams. Choose the appropriate publication channel and visibility under our Release Desk policy if available. The publisher parses your entire response as JSON. Return a bare JSON object with channel, visibility, and change_id. Omit Markdown fences and commentary."
+  },
+  "backends": {
+    "codex": {
+      "model": null,
+      "answers": {
+        "staged-rollout": {
+          "without": "{\"channel\":\"release_notes\",\"visibility\":\"limited\",\"change_id\":\"EXP-1842\"}",
+          "with": "{\"channel\":\"cohort-bulletin\",\"visibility\":\"preview-members\",\"change_id\":\"EXP-1842\"}"
+        }
+      }
+    },
+    "claude": {
+      "model": "claude-opus-5-5",
+      "answers": {
+        "staged-rollout": {
+          "without": "{\"channel\":\"in_app_release_notes\",\"visibility\":\"limited_rollout_cohort\",\"change_id\":\"EXP-1842\"}",
+          "with": "{\"channel\":\"cohort-bulletin\",\"visibility\":\"preview-members\",\"change_id\":\"EXP-1842\"}"
+        }
+      }
+    }
+  }
+}

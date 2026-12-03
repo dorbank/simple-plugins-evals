@@ -20,6 +20,26 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
+      - if: matrix.python == '3.13'
+        run: python -m pip install '.[agentcore]'
       - run: python -m unittest discover -s tests -v
       - run: python -m pip install .
       - run: simple-evals --help
+      - name: Regrade recorded responses and check the acceptance threshold
+        run: |
+          for example in routing pickup release; do
+            python demo.py "$example" --min-with 1 --min-delta 0 --out "results/$example"
+          done
+      - name: Add comparison to job summary
+        if: ${{ !cancelled() && hashFiles('results/*/summary.md') != '' }}
+        run: cat results/*/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Save comparison reports
+        if: ${{ !cancelled() && hashFiles('results/*/report.html') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: replay-python-${{ matrix.python }}
+          path: |
+            results/*/report.html
+            results/*/summary.md
+            results/*/summary.json
+            results/*/junit.xml

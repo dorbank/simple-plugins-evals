@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure what a local skill or plugin adds to Claude Code or Codex."""
+"""Compare agent outcomes with a skill, plugin, or tool enabled and disabled."""
 
 import argparse
 import json
@@ -13,11 +13,14 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
+import simple_evals_agentcore as agentcore
+from eval_reports import gate_exit_code, write_reports
 
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 MARKETPLACE = "simple-evals-local"
 BACKENDS = {"codex": "codex", "claude": "claude"}
+ALL_BACKENDS = (*BACKENDS, "agentcore")
 CLAUDE_TOOLS = "Read,Write,Edit,Glob,Grep,Skill"
 COPY_IGNORE = shutil.ignore_patterns(".git", "__pycache__", "node_modules", ".venv")
 BASE_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR")
@@ -36,9 +39,10 @@ class Case:
 
 @dataclass(frozen=True)
 class Target:
-    path: Path
+    path: Path | None
     kind: str
     name: str
+    argv: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -49,6 +53,7 @@ class Suite:
     runs: int
     timeout: int
     models: dict[str, str]
+    agentcore: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +62,7 @@ class Runtime:
     executable: str
     model: str | None
     auth_file: Path | None
+    native_claude: bool = False
 
 
 def read_json(path):
@@ -75,8 +81,20 @@ def positive(value, label):
 
 def load_target(base, workspace, location, kind, backend):
     target = (base / location).resolve(strict=True)
-    if not target.is_dir() or target.is_relative_to(workspace):
-        raise ValueError("Keep the skill or plugin directory outside the workspace fixture")
+    if not target.is_dir() or target.is_relative_to(workspace) or workspace.is_relative_to(target):
+        raise ValueError("Keep the target and workspace in separate directories")
+    if kind == "tool":
+        manifest = read_json(target / "tool.json")
+        if not isinstance(manifest, dict) or set(manifest) - {"name", "command", "args"}:
+            raise ValueError("tool.json accepts name, command and args")
+        name, command, args = manifest.get("name"), manifest.get("command"), manifest.get("args", [])
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", name):
+            raise ValueError("Use letters, numbers and hyphens in the MCP server name")
+        if not isinstance(command, str) or not command or not isinstance(args, list) or not all(
+            isinstance(arg, str) for arg in args
+        ):
+            raise ValueError("tool.json needs a command string and an optional list of string args")
+        return Target(target, kind, name, (command, *args))
     if kind == "plugin":
         name = read_json(target / f".{backend}-plugin" / "plugin.json")["name"]
     else:
@@ -102,6 +120,9 @@ def load_suite(path):
     if set(specification) == {"skill"}:
         skill = load_target(base, workspace, specification["skill"], "skill", "codex")
         targets = dict.fromkeys(BACKENDS, skill)
+    elif set(specification) == {"tool"}:
+        tool = load_target(base, workspace, specification["tool"], "tool", None)
+        targets = dict.fromkeys(BACKENDS, tool)
     elif set(specification) == {"plugins"} and isinstance(specification["plugins"], dict):
         plugins = specification["plugins"]
         if not plugins or set(plugins) - BACKENDS.keys():
@@ -111,7 +132,18 @@ def load_suite(path):
             for backend, location in plugins.items()
         }
     else:
-        raise ValueError("target must specify a shared skill or backend-specific plugins")
+        raise ValueError("target must specify a skill, a tool, or backend-specific plugins")
+
+    managed = raw.get("agentcore")
+    if "agentcore" in raw:
+        local = next(iter(targets.values()))
+        if local.kind == "plugin":
+            # The Harness consumes a published skill from the plugin.
+            agentcore.validate_source(managed, "skill")
+            targets["agentcore"] = Target(None, "skill", f"{local.name} (published plugin skill)")
+        else:
+            agentcore.validate_source(managed, local.kind)
+            targets["agentcore"] = local
 
     cases = []
     seen = set()
@@ -133,12 +165,12 @@ def load_suite(path):
         raise ValueError("Add at least one case to the suite")
 
     models = raw.get("models", {})
-    if not isinstance(models, dict) or set(models) - BACKENDS.keys() or any(
+    if not isinstance(models, dict) or set(models) - set(ALL_BACKENDS) or any(
         not isinstance(value, str) or not value.strip() for value in models.values()
     ):
-        raise ValueError("models must map codex and/or claude to nonempty model names")
+        raise ValueError("models must map supported backends to nonempty model names")
     return Suite(workspace, targets, cases, positive(raw.get("runs", 3), "runs"),
-                 positive(raw.get("timeout_seconds", 120), "timeout_seconds"), models)
+                 positive(raw.get("timeout_seconds", 120), "timeout_seconds"), models, managed)
 
 
 def validate_check(check):
@@ -154,6 +186,10 @@ def validate_check(check):
     if kind == "output_contains":
         if not isinstance(value, str) or not value:
             raise ValueError("output_contains must be a nonempty string")
+        return
+    if kind == "output_json":
+        if not isinstance(value, dict) or set(value) != {"equals"}:
+            raise ValueError("output_json needs equals")
         return
     if kind == "json_file" and (not isinstance(value, dict) or set(value) != {"path", "equals"}):
         raise ValueError("json_file needs path and equals")
@@ -220,7 +256,14 @@ def grade(check, index, workspace, answer, logs, env, timeout):
                            logs / f"check-{index}.stderr", timeout)
         return {"type": kind, "passed": code == 0, "exit_code": code}
     if kind == "output_contains":
-        return {"type": kind, "passed": value in answer}
+        return {"type": kind, "passed": value in answer, "expected": value}
+    if kind == "output_json":
+        try:
+            actual = json.loads(answer)
+        except ValueError:
+            return {"type": kind, "passed": False, "expected": value["equals"]}
+        return {"type": kind, "passed": json.dumps(actual, sort_keys=True) == json.dumps(value["equals"], sort_keys=True),
+                "expected": value["equals"]}
 
     file = value["path"] if kind == "json_file" else value
     path = (workspace / file).resolve()
@@ -233,8 +276,9 @@ def grade(check, index, workspace, answer, logs, env, timeout):
     return {"type": kind, "path": file, "passed": passed}
 
 
-def terminal_event(trace, backend):
+def terminal_event(trace, backend, required_server=None):
     last = None
+    server_status = "absent"
     terminal_types = ("turn.completed", "turn.failed") if backend == "codex" else ("result",)
     with trace.open(encoding="utf-8") as lines:
         for line in lines:
@@ -242,13 +286,41 @@ def terminal_event(trace, backend):
                 event = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(event, dict) and event.get("type") in terminal_types:
+            if not isinstance(event, dict):
+                continue
+            if required_server and event.get("type") == "system" and event.get("subtype") == "init":
+                for server in event.get("mcp_servers", []):
+                    if server.get("name") == required_server:
+                        server_status = server.get("status", "unknown")
+            if event.get("type") in terminal_types:
                 last = event
+    if required_server and server_status != "connected":
+        raise ValueError(f"MCP server {required_server} reported {server_status} at startup")
     return last
 
 
 def private_open(path, flags):
     return os.open(path, flags, 0o600)
+
+
+def prepare_tool(target, trial):
+    folder = (trial / "tool").resolve()
+    copy_fixture(target.path, folder)
+    argv = []
+    for argument in target.argv:
+        if argument.startswith("./"):
+            file = (folder / argument).resolve(strict=True)
+            if not file.is_relative_to(folder):
+                raise ValueError(f"Tool path leaves its directory: {argument}")
+            argument = str(file)
+        argv.append(argument)
+    return {"command": argv[0], "args": argv[1:]}
+
+
+def claude_profile_env():
+    keys = (*BASE_ENV_KEYS, "USER", "LOGNAME", "CLAUDE_CONFIG_DIR")
+    return {**{key: os.environ[key] for key in keys if key in os.environ},
+            "HOME": str(Path.home()), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 
 
 def prepare_command(runtime, target, trial, logs, timeout):
@@ -261,6 +333,7 @@ def prepare_command(runtime, target, trial, logs, timeout):
     if runtime.auth_file:
         with open(config_home / "auth.json", "wb", opener=private_open) as auth:
             auth.write(runtime.auth_file.read_bytes())
+    tool = prepare_tool(target, trial) if target and target.kind == "tool" else None
 
     if backend == "codex":
         env["CODEX_HOME"] = str(config_home)
@@ -272,20 +345,49 @@ def prepare_command(runtime, target, trial, logs, timeout):
             "-c", 'shell_environment_policy.inherit="core"',
             "--output-last-message", str(logs / "answer.txt"),
         ]
+        if tool:
+            # JSON strings and string arrays are valid TOML values.
+            prefix = f"mcp_servers.{target.name}."
+            for key, value in {**tool, "required": True}.items():
+                command.extend(("-c", prefix + key + "=" + json.dumps(value, ensure_ascii=False)))
     else:
-        env["CLAUDE_CONFIG_DIR"] = str(config_home)
+        if runtime.native_claude:
+            env = claude_profile_env()
+            env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
+            env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+        else:
+            env["CLAUDE_CONFIG_DIR"] = str(config_home)
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+        servers = {target.name: {"type": "stdio", **tool}} if tool else {}
+        allowed = f"{CLAUDE_TOOLS},mcp__{target.name}__*" if tool else CLAUDE_TOOLS
+        settings = {"disableBundledSkills": True}
+        if not runtime.native_claude:
+            settings["syncClaudeAiSkills"] = False
         command = [
             runtime.executable, "-p", "--output-format", "stream-json", "--verbose",
             "--no-session-persistence", "--permission-mode", "dontAsk",
-            "--tools", CLAUDE_TOOLS, "--allowedTools", CLAUDE_TOOLS,
-            "--disallowedTools", "mcp__*", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-            "--settings", '{"syncClaudeAiSkills":false,"disableBundledSkills":true}',
+            "--tools", CLAUDE_TOOLS, "--allowedTools", allowed,
+            "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": servers}),
+            "--settings", json.dumps(settings),
         ]
+        if runtime.native_claude:
+            command.extend(("--restricted", "--setting-sources", "project"))
+        if not tool:
+            command.extend(("--disallowedTools", "mcp__*"))
     if runtime.model:
         command.extend(("--model", runtime.model))
-    if target:
-        if target.kind == "skill":
+    if target and target.kind != "tool":
+        if target.kind == "skill" and runtime.native_claude:
+            # Restricted mode loads skills from explicit plugins. Keep these
+            # files in the trial, leaving the signed-in profile untouched.
+            plugin_dir = trial / "plugin"
+            manifest_dir = plugin_dir / ".claude-plugin"
+            manifest_dir.mkdir(parents=True)
+            write_json(manifest_dir / "plugin.json", {"name": "eval-target", "version": "1.0.0"})
+            copy_fixture(target.path, plugin_dir / "skills" / target.name)
+            command.extend(("--plugin-dir", str(plugin_dir), "--add-dir", str(plugin_dir)))
+        elif target.kind == "skill":
             copy_fixture(target.path, config_home / "skills" / target.name)
         elif backend == "codex":
             install_codex_plugin(target, runtime.executable, trial, env, logs, timeout)
@@ -293,6 +395,8 @@ def prepare_command(runtime, target, trial, logs, timeout):
             plugin_dir = trial / "plugin"
             copy_fixture(target.path, plugin_dir)
             command.extend(("--plugin-dir", str(plugin_dir)))
+            if runtime.native_claude:
+                command.extend(("--add-dir", str(plugin_dir)))
     return command, env
 
 
@@ -310,6 +414,21 @@ def check_terminal(backend, code, terminal):
     raise ValueError(f"{BACKENDS[backend]} failed to finish (exit {code}): {detail or 'see trace.jsonl'}")
 
 
+def run_local_agent(runtime, target, trial, workspace, logs, prompt, timeout):
+    command, env = prepare_command(runtime, target, trial, logs, timeout)
+    trace = logs / "trace.jsonl"
+    answer_path = logs / "answer.txt"
+    code = run_command([*command, "--", prompt], workspace, env, trace,
+                       logs / "agent.stderr", timeout)
+    required = target.name if target and target.kind == "tool" and runtime.backend == "claude" and code == 0 else None
+    terminal = terminal_event(trace, runtime.backend, required)
+    check_terminal(runtime.backend, code, terminal)
+    if runtime.backend == "claude":
+        answer_path.write_text(terminal.get("result") or "", encoding="utf-8")
+    answer = answer_path.read_text(encoding="utf-8") if answer_path.exists() else ""
+    return answer, terminal.get("usage")
+
+
 def run_trial(suite, case, attempt, arm, runtime, out):
     logs = out / runtime.backend / case.id / f"{attempt:03d}-{arm}"
     logs.mkdir(parents=True)
@@ -322,18 +441,12 @@ def run_trial(suite, case, attempt, arm, runtime, out):
             workspace = trial / "workspace"
             copy_fixture(suite.workspace, workspace)
             target = suite.targets[runtime.backend] if arm == "with" else None
-            command, env = prepare_command(runtime, target, trial, logs, suite.timeout)
-            trace = logs / "trace.jsonl"
-            answer_path = logs / "answer.txt"
-            code = run_command([*command, "--", case.prompt], workspace, env, trace,
-                               logs / "agent.stderr", suite.timeout)
-            terminal = terminal_event(trace, runtime.backend)
-            check_terminal(runtime.backend, code, terminal)
-            result["usage"] = terminal.get("usage")
-            if runtime.backend == "claude":
-                answer_path.write_text(terminal.get("result") or "", encoding="utf-8")
-            answer = answer_path.read_text(encoding="utf-8") if answer_path.exists() else ""
-            verifier_env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": env["HOME"]}
+            if runtime.backend == "agentcore":
+                answer, result["usage"] = runtime.invoke(case.prompt, arm == "with", logs)
+            else:
+                answer, result["usage"] = run_local_agent(runtime, target, trial, workspace, logs,
+                                                          case.prompt, suite.timeout)
+            verifier_env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(trial / "home")}
             grades = [
                 grade(check, index, workspace, answer, logs, verifier_env, suite.timeout)
                 for index, check in enumerate(case.checks, 1)
@@ -378,6 +491,33 @@ def print_summary(rows, total):
         print(f"{case:{width}}  {cells[0]:>10}  {cells[1]:>10}  {delta_cell:>10}")
 
 
+def comparison(target, model, cases, trials):
+    rows = {case.id: arm_scores([trial for trial in trials if trial["case"] == case.id]) for case in cases}
+    return {"target": target, "model": model, "cases": rows, "overall": arm_scores(trials), "trials": trials}
+
+
+def finish_run(out, summary, min_with=None, min_delta=None):
+    for backend, run in summary["backends"].items():
+        print(f"\n{backend.upper()}")
+        print_summary(run["cases"], run["overall"])
+    summary["thresholds"] = {"min_with": min_with, "min_delta": min_delta}
+    write_json(out / "summary.json", summary)
+    write_reports(out, summary, min_with, min_delta)
+    print(f"\nReport: {out / 'report.html'}\nResults: {out / 'summary.json'}")
+    return gate_exit_code(summary, min_with, min_delta)
+
+
+def result_directory(destination, source_paths):
+    parent = (destination or Path(".eval-results")).resolve()
+    if any(parent.is_relative_to(source) for source in source_paths):
+        raise ValueError("Keep the output directory outside the fixture and target directories")
+    if destination:
+        parent.mkdir(parents=True, mode=0o700)
+        return parent
+    parent.mkdir(mode=0o700, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+
+
 def find_runtime(backend, model):
     executable = shutil.which(BACKENDS[backend])
     if not executable:
@@ -393,22 +533,38 @@ def find_runtime(backend, model):
             auth_file = source
     if not auth_file and not any(os.getenv(key) for key in AUTH_ENV_KEYS[backend]):
         choices = ", ".join(AUTH_ENV_KEYS[backend])
-        raise ValueError(f"No {backend} credentials found. Set {choices}" +
-                         (" or sign in with file-backed Codex credentials." if backend == "codex" else "."))
+        if backend == "claude":
+            # Ask the CLI to check its own credential store. Only the boolean
+            # result is used; account metadata never enters the eval artifacts.
+            try:
+                with tempfile.TemporaryDirectory(prefix="simple-evals-auth-") as tmp:
+                    status = subprocess.run([executable, "--restricted", "--setting-sources", "project",
+                                             "auth", "status", "--json"], cwd=tmp, env=claude_profile_env(),
+                                            capture_output=True, text=True, timeout=15)
+                account = json.loads(status.stdout) if status.returncode == 0 else None
+                if isinstance(account, dict) and account.get("loggedIn") is True:
+                    return Runtime(backend, executable, model, None, native_claude=True)
+            except (subprocess.TimeoutExpired, ValueError):
+                pass
+            raise ValueError(f"Sign in with claude auth login or set {choices}. Native sign-in requires "
+                             "a Claude Code version with --restricted and auth status --json.")
+        raise ValueError(f"No {backend} credentials found. Set {choices} or sign in with file-backed Codex credentials.")
     return Runtime(backend, executable, model, auth_file)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", type=Path, help="JSON suite file")
-    parser.add_argument("--backend", choices=(*BACKENDS, "both"), default="codex",
-                        help="CLI to evaluate (default: codex)")
+    parser.add_argument("--backend", choices=(*ALL_BACKENDS, "both", "all"), default="codex",
+                        help="Evaluate one backend, both local CLIs, or all three (default: codex)")
     parser.add_argument("--case", action="append", help="Run only this case ID. Repeat to select several.")
     parser.add_argument("--runs", type=int, help="Trials per case per arm")
     parser.add_argument("--model", help="Model for both arms of a single backend")
     parser.add_argument("--out", type=Path, help="New directory for local results")
     parser.add_argument("--min-with", type=float,
                         help="Fail if any enabled-arm pass rate falls below this fraction")
+    parser.add_argument("--min-delta", type=float,
+                        help="Minimum enabled minus baseline pass rate for every case, from -1 to 1")
     args = parser.parse_args()
 
     try:
@@ -416,28 +572,31 @@ def main():
         runs = suite.runs if args.runs is None else positive(args.runs, "--runs")
         if args.min_with is not None and not 0 <= args.min_with <= 1:
             raise ValueError("--min-with must be between 0 and 1")
+        if args.min_delta is not None and not -1 <= args.min_delta <= 1:
+            raise ValueError("--min-delta must be between -1 and 1")
         cases = [case for case in suite.cases if not args.case or case.id in args.case]
         if args.case and set(args.case) - {case.id for case in cases}:
             raise ValueError("Unknown --case ID")
-        backends = tuple(BACKENDS) if args.backend == "both" else (args.backend,)
+        groups = {"both": tuple(BACKENDS), "all": ALL_BACKENDS}
+        backends = groups.get(args.backend, (args.backend,))
         if args.model and len(backends) > 1:
             raise ValueError("Use suite.models to pin a separate model for each backend")
         for backend in backends:
             if backend not in suite.targets:
-                raise ValueError(f"Configure a target plugin for {backend} in the suite")
-        runtimes = [find_runtime(backend, args.model or suite.models.get(backend)) for backend in backends]
-        source_paths = [suite.workspace, *(target.path for target in suite.targets.values())]
-        if args.out:
-            out = args.out.resolve()
-            if any(out.is_relative_to(source) for source in source_paths):
-                raise ValueError("Keep --out outside the fixture and target directories")
-            out.mkdir(parents=True, mode=0o700)
-        else:
-            results = Path(".eval-results").resolve()
-            if any(results.is_relative_to(source) for source in source_paths):
-                raise ValueError("Use --out outside the fixture and target directories")
-            results.mkdir(mode=0o700, exist_ok=True)
-            out = Path(tempfile.mkdtemp(prefix="run-", dir=results))
+                if backend == "agentcore":
+                    raise ValueError("AgentCore needs an agentcore.skill or agentcore.tool source. See demo/portable.json")
+                raise ValueError(f"Configure a target for {backend} in the suite")
+        if "agentcore" in backends:
+            agentcore.validate_fixture(suite.workspace, cases)
+        runtimes = []
+        for backend in backends:
+            model = args.model or suite.models.get(backend)
+            if backend == "agentcore":
+                runtimes.append(agentcore.connect(suite.agentcore, model, suite.timeout))
+            else:
+                runtimes.append(find_runtime(backend, model))
+        source_paths = [suite.workspace, *(target.path for target in suite.targets.values() if target.path is not None)]
+        out = result_directory(args.out, source_paths)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(2, f"{error}\n")
 
@@ -450,24 +609,9 @@ def main():
                 arms = ("without", "with") if attempt % 2 else ("with", "without")
                 for arm in arms:
                     trials.append(run_trial(suite, case, attempt, arm, runtime, out))
-        rows = {case.id: arm_scores([trial for trial in trials if trial["case"] == case.id]) for case in cases}
-        total = arm_scores(trials)
-        comparisons[runtime.backend] = {
-            "target": suite.targets[runtime.backend].name,
-            "model": runtime.model, "cases": rows, "overall": total, "trials": trials,
-        }
-        print(f"\n{runtime.backend.upper()}")
-        print_summary(rows, total)
-    write_json(out / "summary.json", {"runs_per_arm": runs, "backends": comparisons})
-    print(f"\nResults: {out / 'summary.json'}")
-    if any(comparison["overall"]["delta"] is None for comparison in comparisons.values()):
-        return 2
-    if args.min_with is not None and any(
-        score["with"]["rate"] < args.min_with
-        for comparison in comparisons.values() for score in comparison["cases"].values()
-    ):
-        return 1
-    return 0
+        comparisons[runtime.backend] = comparison(suite.targets[runtime.backend].name, runtime.model, cases, trials)
+    return finish_run(out, {"runs_per_arm": runs, "mode": "live", "backends": comparisons,
+                            "prompts": {case.id: case.prompt for case in cases}}, args.min_with, args.min_delta)
 
 
 if __name__ == "__main__":

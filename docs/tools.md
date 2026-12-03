@@ -1,0 +1,53 @@
+# Does the dispatch tool help?
+
+A customer has ticket `RMA-2047` and needs a pickup depot and code. The only copy of the dispatch ledger supplied to the agent lives behind the MCP server in the enabled arm. Both arms see the same question and start in an empty fixture. The checks look for the correct depot and code in the final answer. This lets an agent get credit for solving the task regardless of how it answers.
+
+From the repo root, run one pair with an authenticated CLI.
+
+```sh
+python3 simple_evals.py demo/tools/suite.json --backend codex --case replacement-pickup
+```
+
+Use `--backend claude` for Claude Code or `--backend both` for a side-by-side comparison. To see how an answer was produced, inspect its `trace.jsonl` for `lookup_dispatch`. To repeat both tickets in CI, use `--runs 3 --min-with 1`. [Suite](../demo/tools/suite.json) · [Dispatch server](../demo/tools/dispatch/server.py)
+
+## Bring your own stdio server
+
+Keep the tool and fixture in separate directories. Add a `tool.json` to the tool directory.
+
+```json
+{
+  "name": "dispatch",
+  "command": "python3",
+  "args": ["./server.py"]
+}
+```
+
+Set `"target": {"tool": "dispatch"}` in your suite, with the path relative to the suite file. Use letters, digits or hyphens in the server name. The runner copies the directory into the enabled trial and resolves arguments beginning with `./` against that copy. Commands run as argument lists. Use a server you trust to run under your account, and preinstall any dependencies it needs.
+
+Codex requires the server to connect at startup. Claude Code uses strict MCP configuration, disables account connectors and preapproves tools from the named server. A failed startup is a trial error. The baseline receives an empty MCP configuration. A local trial is a quality test with trusted inputs. Use a separate machine or container if you need filesystem isolation from other host files. [Codex MCP configuration](https://developers.openai.com/codex/mcp) · [Claude Code MCP permissions](https://code.claude.com/docs/en/permissions#mcp)
+
+Use `target.plugins` for native plugin skills. Claude Code’s plugin trials disable MCP servers, so evaluate a plugin’s MCP functionality with `target.tool`. For a managed AgentCore Harness, add a corresponding hosted MCP endpoint to the same suite under `agentcore.tool` and keep the prompts and checks identical. [AgentCore setup](agentcore.md)
+
+## Try a native plugin
+
+A feature release has reached 10% of customers. Should its release note go out to everyone? The Release Desk plugin supplies the publisher’s accepted channel and audience values. Codex installs it from a temporary marketplace and Claude Code loads its directory. Both use the same bundled skill and JSON check. AgentCore can evaluate the published skill separately through its Harness skill interface. [Plugin suite](../demo/plugins/suite.json) · [Plugin files](../demo/plugins/release-desk/)
+
+```sh
+python3 simple_evals.py demo/plugins/suite.json --backend both
+```
+
+The first live run caught a formatting bug. Claude Code picked the right audience and returned the following three lines, including the fences. The publisher’s JSON parser rejected them.
+
+~~~~text
+```json
+{"channel": "cohort-bulletin", "visibility": "preview-members", "change_id": "EXP-1842"}
+```
+~~~~
+
+We clarified in the prompt and skill that the publisher parses the entire reply as raw JSON. On the next run, both Codex and Claude Code passed with the plugin enabled and missed the check without it. Each backend ran one trial per arm. The grader stayed the same.
+
+## Claude Code sign-in
+
+For CI, set `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. Each trial then gets a fresh CLI configuration directory. For local runs, you can also sign in with `claude auth login` using a recent Claude Code version that supports `--restricted`. The runner calls `claude auth status --json` on your profile before the first trial. The CLI handles the stored credential.
+
+With stored sign-in, both arms use restricted mode, project-only settings, a fresh workspace, disabled memory loading and disabled session persistence. The CLI uses your normal profile to authenticate and can update its usual cache. The runner places an enabled skill in a temporary plugin so the CLI can load it explicitly. Personal skills and installed user plugins are excluded. Built-in features and organization-managed policies can still apply to both arms. [Claude Code authentication](https://code.claude.com/docs/en/authentication) · [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference)

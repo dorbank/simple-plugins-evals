@@ -1,84 +1,98 @@
 # Simple Evals
 
-Run the same task **with and without a skill or plugin** in Claude Code or Codex. Use one suite, the same acceptance checks, and a side-by-side report. Simple Evals runs the real CLIs and needs only Python’s standard library.
+What changes when you give an agent one skill, plugin, or tool? Run the same task twice, grade both answers with the same checks, and open them side by side. Use the HTML report for a demo and the same results as a CI gate.
 
-## Try the demo
+A customer was charged twice. Codex routed the ticket to `billing` with `high` urgency. Claude Code chose `billing` with `medium` urgency. The support team's policy calls for `cedar` and `next-day`. With the routing skill enabled, **both agents returned the required pair**.
 
-Install Python 3.10+ and the CLI you want to test on macOS or Linux.
+[![Recorded comparison of Codex and Claude Code on five support tickets](docs/comparison.png)](docs/sample-report.html)
 
-- **Codex:** Sign in with file-backed Codex credentials, or provide `OPENAI_API_KEY` or `CODEX_API_KEY` in your environment.
-- **Claude Code:** Provide `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` in your environment. The runner starts with an isolated config directory, so a regular interactive login alone is insufficient.
+## Try it in 30 seconds
+
+From a fresh clone, run the demo with Python 3.10+ on macOS or Linux. It regrades real, recorded responses. It needs no installation, account, or API key.
 
 ```sh
 git clone https://github.com/dorbank/simple-evals.git
 cd simple-evals
-python3 simple_evals.py demo/suite.json --backend codex --case duplicate-charge --runs 1
+python3 demo.py --open
 ```
 
-Change `--backend` to `claude` to repeat the experiment there, or use `both` for one report covering both tools. Each backend makes two live calls for this command. The full demo makes 30 calls per backend with the default of three trials per arm. The [demo project](demo/) is a small fictional support-ticket dispatcher.
+Expand **duplicate-charge** in the report to see the prompt, expected JSON, and both agents’ answers. Omit `--open` on a headless machine. In this run, each agent went from **0/5 to 5/5** on five fictional tickets, with one trial per case and arm. The invented queue names make policy access easy to demonstrate. Use repeated trials on your own tasks to estimate the effect in production. [Download the standalone HTML report](https://github.com/dorbank/simple-evals/raw/refs/heads/main/docs/sample-report.html?download=1)
 
-To install the CLI locally, run `pip install .` from the checkout. You can then replace `python3 simple_evals.py` with `simple-evals`.
+For a second demo, run `python3 demo.py pickup`. The customer has a ticket number. With the dispatch tool enabled, both agents found the depot **Alder Quay** and the pickup code **KITE-6031**. Without it, both said they couldn't find the record. [Recorded replies](demo/recordings/pickup.json) · [MCP tool and suite](docs/tools.md)
 
-## Bring your own skill or plugin
+## Run it live
 
-Copy [the demo suite](demo/suite.json). Point `workspace` at a clean fixture and keep the target and expected answers outside it. Paths in the suite are relative to the suite file.
+```sh
+python3 simple_evals.py demo/portable.json --backend both --case duplicate-charge --runs 1
+```
+
+This makes four calls, one per arm on each local CLI. Select `codex` or `claude` to make just two. With a configured Amazon Bedrock AgentCore Harness, `--backend agentcore` runs the same pair remotely and `--backend all` puts all three in one report.
+
+| Backend | What to configure |
+| --- | --- |
+| Codex | Install Codex CLI and sign in with file-backed credentials, or set `CODEX_API_KEY` for CI. |
+| Claude Code | Sign in on a current CLI with restricted mode, or set `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. |
+| AgentCore | Install `python -m pip install '.[agentcore]'` in a virtual environment. Set `AGENTCORE_HARNESS_ARN` and configure AWS credentials for a ready SigV4 Harness. [Setup and permissions](docs/agentcore.md) |
+
+The shared routing and pickup examples were exercised live on Codex and Claude Code. AgentCore integration tests exercise the real AWS SDK request path and streamed response handling with a local transport. A live managed run requires your Harness.
+
+## Choose a starting point
+
+| What you want to measure | Example | What gets graded |
+| --- | --- | --- |
+| A shared skill | [Support routing](demo/portable.json) | The JSON reply matches the team's policy. Runs on all three backends. |
+| A native plugin | [Release Desk](demo/plugins/suite.json) | A staged rollout gets the right audience and a machine-readable publication record. The CLIs load the plugin. AgentCore loads its published skill. |
+| An MCP tool | [Replacement pickup](demo/tools/suite.json) | The answer includes values obtainable from dispatch. Use stdio for local CLIs and a hosted equivalent for AgentCore. |
+| A change on disk | [Dispatcher fixture](demo/suite.json) | The local agent writes the expected JSON and the dispatcher accepts it. |
+
+Copy a suite, point `workspace` at your fixture, and keep the capability and grading data outside it. Paths are relative to the suite. A portable case can be as small as this one.
 
 ```json
 {
-  "workspace": "fixture",
-  "target": {"skill": "skills/my-skill"},
-  "runs": 3,
-  "timeout_seconds": 120,
-  "cases": [
-    {
-      "id": "weekly-report",
-      "prompt": "Write the weekly report and save it as report.md.",
-      "checks": [{"file_exists": "report.md"}]
-    }
-  ]
+  "workspace": "empty",
+  "target": {"skill": "skill/support-policy"},
+  "cases": [{
+    "id": "duplicate-charge",
+    "prompt": "A customer was charged twice. Use the routing policy if available. Return only queue and urgency as JSON.",
+    "checks": [{"output_json": {"equals": {"queue": "cedar", "urgency": "next-day"}}}]
+  }]
 }
 ```
 
-Use `"target": {"plugins": {"codex": "plugins/codex", "claude": "plugins/claude"}}` for native plugin bundles. Each directory uses its own runtime’s manifest. Include just one entry if you’re testing one backend. Use an optional `models` map to pin a model for each backend. For a single backend, `--model` overrides the suite.
+Use `target.plugins` to map `codex` and `claude` to their native bundles. Use `target.tool` for a directory containing a stdio server manifest. For managed runs, add the corresponding `agentcore.skill` or `agentcore.tool` source. AgentCore evaluates self-contained prompts and final replies. [Tool configuration](docs/tools.md) · [Managed configuration](docs/agentcore.md)
 
-| Check | What passes |
+| Check | Condition for a pass |
 | --- | --- |
-| `{"file_exists": "report.md"}` | The file exists inside the workspace. |
-| `{"json_file": {"path": "result.json", "equals": {"ok": true}}}` | The output contains exactly that JSON value. |
-| `{"output_contains": "Migration complete"}` | The agent’s final reply contains the given text. |
-| `{"command": ["python3", "triage.py", "routing.json"]}` | The command exits zero from the trial workspace. |
+| `output_json` | The entire final reply parses as JSON and equals the expected value. |
+| `output_contains` | The final reply contains the specified text. |
+| `file_exists` | The requested file exists inside the trial workspace. |
+| `json_file` | A workspace file contains the expected JSON. |
+| `command` | A trusted command exits zero in the trial workspace. |
 
-Use the same prompt for the enabled run and baseline. Prefer a check that verifies the deliverable’s behavior. To check generated code independently, keep the verifier outside the writable trial workspace and invoke it by absolute path.
+Each local trial gets a fresh workspace. Codex and token-authenticated Claude runs also get a fresh config directory. Native Claude sign-in uses restricted mode and a trial-local plugin for the skill. Managed trials use a new session and actor. The target is enabled in one arm, and trial order alternates across repetitions. Pin each backend’s model with the suite’s `models` map, or use `--model` for one backend.
 
-## How runs stay comparable
-
-Every trial starts with a fresh copy of the fixture and a fresh CLI config directory. Within each backend, Simple Evals uses the same model, prompt, and checks for both arms. It installs the target only in the enabled arm and alternates which arm runs first. A backend’s delta is the change in its own pass rate with the target enabled.
-
-The runner is designed for trusted, local fixtures and plugins. Codex runs with workspace write access, shell networking disabled, and account connectors disabled. Claude Code exposes file and skill tools, with Bash, MCP, and synced skills disabled. Use a shared file-based task if you want comparable tool access across backends. Verifier commands run locally with your user’s permissions. Use only commands you trust.
-
-## Results and CI
-
-The terminal report shows pass counts and deltas in percentage points. `.eval-results/` contains a JSON summary and per-trial traces, answers, and verifier logs. Setup failures and timeouts appear as errors and suppress the affected delta. Logs are ignored by Git because prompts and tool output can contain private data.
+## Use it in CI
 
 ```sh
-simple-evals path/to/suite.json --backend codex --min-with 0.67
+python3 simple_evals.py demo/portable.json --backend codex --runs 3 \
+  --min-with 0.66 --min-delta 0 --out results
 ```
 
-The exit code is **0** for a completed suite that meets any requested threshold, **1** for a missed threshold, and **2** for an input or runtime error. Use `--out` to save a run to a new directory.
+Both thresholds apply **to every case on every selected backend**. Here at least two of three enabled trials must pass on each case, and the enabled pass rate must match or exceed baseline. Exit **0** means the gates passed, **1** means a gate missed, and **2** means a setup or execution error. An errored arm suppresses the affected delta. Choose a fresh directory for `--out` or omit it for a new run under `.eval-results/`.
+
+- `report.html` is a self-contained comparison with expandable evidence.
+- `summary.md` goes directly into a GitHub Actions job summary.
+- `junit.xml` records missed gates as failures and incomplete comparisons as errors.
+- `summary.json` contains per-trial outcomes, checks, and usage when available. Live trial directories hold the full trace and final answer.
+
+Pushes and pull requests run tests and a credential-free replay. To evaluate the current capability against fresh model responses, choose **Actions → Live eval → Run workflow** and select a backend. Configure the repo secret `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` for its CLI. For AgentCore, configure GitHub OIDC and the repository variables `AGENTCORE_ROLE_ARN`, `AGENTCORE_HARNESS_ARN`, and `AWS_REGION`. Both workflows save comparison artifacts. [CI workflow](.github/workflows/tests.yml) · [Live workflow](.github/workflows/live.yml)
+
+Local skills, plugins, MCP servers, and verifier commands should be trusted. For an independent code verifier, keep it outside the writable fixture. Reports include prompts and excerpts of answers. Review them before sharing your own workloads.
 
 ## Development
-
-The CLI, backend adapters, and graders live in [simple_evals.py](simple_evals.py). The demo’s test cases live in [demo/suite.json](demo/suite.json), with the project fixture and shared skill alongside it.
 
 ```sh
 python3 -m unittest discover -s tests -v
 ```
 
-The automated tests simulate both CLIs and make zero model calls. [GitHub Actions](.github/workflows/tests.yml) runs them and verifies CLI installation on Python 3.10 and 3.13.
-
-### Live verification
-
-- **Codex:** The `duplicate-charge` demo case passed with the skill and failed its acceptance check without the skill in one live pair using GPT‑6.2 Sol.
-- **Claude Code:** The CLI accepted the runner flags and returned a structured authentication error. The automated tests cover a successful run and a failed run. An authenticated run of the same demo case is still pending. See [Try the demo](#try-the-demo) for the credential options.
-
-Simple Evals is an independent project released under the [MIT License](LICENSE).
+Tests run locally without model calls. Install the optional AgentCore extra to include the real SDK transport test. Install the runner with `pip install .` to use the `simple-evals` command from another checkout. [MIT license](LICENSE)

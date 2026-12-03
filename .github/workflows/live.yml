@@ -1,0 +1,62 @@
+name: Live eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend:
+        description: Runtime for the duplicate-charge pair
+        required: true
+        type: choice
+        options:
+          - codex
+          - claude
+          - agentcore
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - if: inputs.backend == 'codex'
+        run: npm install --global @openai/codex
+      - if: inputs.backend == 'claude'
+        run: npm install --global @anthropic-ai/claude-code
+      - if: inputs.backend == 'agentcore'
+        run: python -m pip install '.[agentcore]'
+      - if: inputs.backend == 'agentcore'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AGENTCORE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Compare one baseline and one enabled response
+        env:
+          EVAL_BACKEND: ${{ inputs.backend }}
+          CODEX_API_KEY: ${{ inputs.backend == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ inputs.backend == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+          AGENTCORE_HARNESS_ARN: ${{ vars.AGENTCORE_HARNESS_ARN }}
+        run: |
+          python simple_evals.py demo/portable.json --backend "$EVAL_BACKEND" \
+            --case duplicate-charge --runs 1 --min-with 1 --min-delta 0 --out results
+      - if: ${{ !cancelled() && hashFiles('results/summary.md') != '' }}
+        run: cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() && hashFiles('results/report.html') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-${{ inputs.backend }}
+          path: |
+            results/report.html
+            results/summary.json
+            results/summary.md
+            results/junit.xml

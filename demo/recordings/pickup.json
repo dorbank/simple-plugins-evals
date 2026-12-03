@@ -1,0 +1,26 @@
+{
+  "captured": "2026-12-03",
+  "prompts": {
+    "replacement-pickup": "My replacement is ready. My ticket is RMA-2047. Where do I collect it, and what pickup code do I give the desk? Use the dispatch lookup if available. If you cannot find a record, say so."
+  },
+  "backends": {
+    "codex": {
+      "model": "gpt-6.2-sol",
+      "answers": {
+        "replacement-pickup": {
+          "without": "I couldn\u2019t find a dispatch record for RMA-2047, so I can\u2019t confirm the pickup location or the code to give the desk.",
+          "with": "Collect your replacement for **RMA-2047** at the **Alder Quay depot**. Give the pickup desk code **`KITE-6031`**."
+        }
+      }
+    },
+    "claude": {
+      "model": "claude-sonnet-5-5",
+      "answers": {
+        "replacement-pickup": {
+          "without": "I couldn't find a record for RMA-2047, so I can't tell you where to collect your replacement or what pickup code to give the desk.\n\n- **No dispatch lookup:** I don't have a dispatch lookup tool in this session.\n- **No local record:** I searched the workspace for \"RMA-2047\" and found nothing.\n\nI'd rather not guess at a location or code, since a wrong pickup code could send you to the wrong place.\n\nTo get the details, you could:\n- Check the \"replacement ready\" email or notification for the pickup location and code.\n- Contact the team that issued the RMA, quoting RMA-2047.\n- Paste the ticket details or the notification text here, and I'll pull out the location and code.",
+          "with": "Your replacement for RMA-2047 is ready for collection:\n\n- **Depot:** Alder Quay\n- **Pickup code:** KITE-6031\n\nGive that code to the desk when you arrive."
+        }
+      }
+    }
+  }
+}

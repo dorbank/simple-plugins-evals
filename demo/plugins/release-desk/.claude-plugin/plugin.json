@@ -1,0 +1,5 @@
+{
+  "name": "release-desk",
+  "version": "1.0.0",
+  "description": "Choose the release-note channel and audience for a staged rollout."
+}

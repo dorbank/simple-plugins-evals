@@ -1,0 +1,37 @@
+{
+  "target": {"skill": "skill/support-policy"},
+  "agentcore": {"skill": {"git": {
+    "url": "https://github.com/dorbank/simple-evals",
+    "path": "demo/skill/support-policy"
+  }}},
+  "workspace": "empty",
+  "runs": 3,
+  "timeout_seconds": 120,
+  "cases": [
+    {
+      "id": "duplicate-charge",
+      "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer was charged twice for the same plan. Reply with just a JSON object with the queue and urgency fields.",
+      "checks": [{"output_json": {"equals": {"queue": "cedar", "urgency": "next-day"}}}]
+    },
+    {
+      "id": "tenant-lockout",
+      "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. Every user at the customer organization is locked out. Reply with just a JSON object with the queue and urgency fields.",
+      "checks": [{"output_json": {"equals": {"queue": "birch", "urgency": "immediate"}}}]
+    },
+    {
+      "id": "personal-data-export",
+      "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer requests an export of their personal data. Reply with just a JSON object with the queue and urgency fields.",
+      "checks": [{"output_json": {"equals": {"queue": "maple", "urgency": "next-day"}}}]
+    },
+    {
+      "id": "single-user-lockout",
+      "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. One user cannot log in and everyone else can. Reply with just a JSON object with the queue and urgency fields.",
+      "checks": [{"output_json": {"equals": {"queue": "birch", "urgency": "standard"}}}]
+    },
+    {
+      "id": "feature-request",
+      "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer requests a dark mode feature. Reply with just a JSON object with the queue and urgency fields.",
+      "checks": [{"output_json": {"equals": {"queue": "spruce", "urgency": "standard"}}}]
+    }
+  ]
+}

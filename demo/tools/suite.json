@@ -1,0 +1,18 @@
+{
+  "workspace": "../empty",
+  "target": {"tool": "dispatch"},
+  "runs": 1,
+  "timeout_seconds": 120,
+  "cases": [
+    {
+      "id": "replacement-pickup",
+      "prompt": "My replacement is ready. My ticket is RMA-2047. Where do I collect it, and what pickup code do I give the desk? Use the dispatch lookup if available. If you cannot find a record, say so.",
+      "checks": [{"output_contains": "Alder Quay"}, {"output_contains": "KITE-6031"}]
+    },
+    {
+      "id": "second-depot",
+      "prompt": "I have replacement ticket RMA-8192. Please tell me the pickup depot and the counter pickup code. Use the dispatch lookup if available. If you cannot find a record, say so.",
+      "checks": [{"output_contains": "Fennel Yard"}, {"output_contains": "TERN-8104"}]
+    }
+  ]
+}

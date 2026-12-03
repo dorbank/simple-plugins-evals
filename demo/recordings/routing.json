@@ -1,0 +1,62 @@
+{
+  "captured": "2026-12-03",
+  "prompts": {
+    "duplicate-charge": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer was charged twice for the same plan. Reply with just a JSON object with the queue and urgency fields.",
+    "tenant-lockout": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. Every user at the customer organization is locked out. Reply with just a JSON object with the queue and urgency fields.",
+    "personal-data-export": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer requests an export of their personal data. Reply with just a JSON object with the queue and urgency fields.",
+    "single-user-lockout": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. One user cannot log in and everyone else can. Reply with just a JSON object with the queue and urgency fields.",
+    "feature-request": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer requests a dark mode feature. Reply with just a JSON object with the queue and urgency fields."
+  },
+  "backends": {
+    "codex": {
+      "model": "gpt-6.2-sol",
+      "answers": {
+        "duplicate-charge": {
+          "without": "{\"queue\":\"billing\",\"urgency\":\"high\"}",
+          "with": "{\"queue\":\"cedar\",\"urgency\":\"next-day\"}"
+        },
+        "tenant-lockout": {
+          "without": "{\"queue\":\"Identity and Access Management\",\"urgency\":\"critical\"}",
+          "with": "{\"queue\":\"birch\",\"urgency\":\"immediate\"}"
+        },
+        "personal-data-export": {
+          "without": "{\"queue\":\"privacy\",\"urgency\":\"normal\"}",
+          "with": "{\"queue\":\"maple\",\"urgency\":\"next-day\"}"
+        },
+        "single-user-lockout": {
+          "without": "{\"queue\":\"account_access\",\"urgency\":\"low\"}",
+          "with": "{\"queue\":\"birch\",\"urgency\":\"standard\"}"
+        },
+        "feature-request": {
+          "without": "{\"queue\":\"product\",\"urgency\":\"low\"}",
+          "with": "{\"queue\":\"spruce\",\"urgency\":\"standard\"}"
+        }
+      }
+    },
+    "claude": {
+      "model": "claude-sonnet-5-5",
+      "answers": {
+        "duplicate-charge": {
+          "without": "{\"queue\": \"billing\", \"urgency\": \"medium\"}",
+          "with": "{\"queue\": \"cedar\", \"urgency\": \"next-day\"}"
+        },
+        "tenant-lockout": {
+          "without": "```json\n{\"queue\": \"authentication\", \"urgency\": \"critical\"}\n```",
+          "with": "{\"queue\": \"birch\", \"urgency\": \"immediate\"}"
+        },
+        "personal-data-export": {
+          "without": "{\"queue\": \"privacy_compliance\", \"urgency\": \"high\"}",
+          "with": "{\"queue\": \"maple\", \"urgency\": \"next-day\"}"
+        },
+        "single-user-lockout": {
+          "without": "{\"queue\": \"account-access\", \"urgency\": \"low\"}",
+          "with": "{\"queue\":\"birch\",\"urgency\":\"standard\"}"
+        },
+        "feature-request": {
+          "without": "{\"queue\": \"feature-requests\", \"urgency\": \"low\"}",
+          "with": "{\"queue\": \"spruce\", \"urgency\": \"standard\"}"
+        }
+      }
+    }
+  }
+}
