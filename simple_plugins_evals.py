@@ -3,6 +3,8 @@
 
 import argparse
 from collections import Counter
+from contextlib import contextmanager
+import errno
 import json
 import os
 from pathlib import Path
@@ -15,6 +17,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 import simple_plugins_evals_agentcore as agentcore
+from trigger_evidence import local_skill_uses, managed_uses, plugin_skills
 from eval_reports import check_name, check_score, gate_exit_code, impact, missed_gates, trigger_summary, write_reports
 
 
@@ -45,6 +48,8 @@ class Target:
     kind: str
     name: str
     argv: tuple[str, ...] = ()
+    managed_skill: str | None = None
+    managed_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -139,13 +144,24 @@ def load_suite(path):
     managed = raw.get("agentcore")
     if "agentcore" in raw:
         local = next(iter(targets.values()))
+        if not isinstance(managed, dict):
+            raise ValueError("agentcore must specify a remote source")
+        skill_name = managed.get("skill_name", local.name if local.kind == "skill" else None)
+        skill_path = managed.get("skill_path")
+        if "skill_name" in managed and (local.kind == "tool" or not isinstance(skill_name, str) or not NAME.fullmatch(skill_name)):
+            raise ValueError("agentcore.skill_name must name the published skill")
+        if "skill_path" in managed and (not skill_name or not isinstance(skill_path, str) or not Path(skill_path).is_absolute()
+                                        or Path(skill_path).name != "SKILL.md"):
+            raise ValueError("agentcore.skill_path needs the absolute SKILL.md path and a named skill")
+        managed = {key: value for key, value in managed.items() if key not in ("skill_name", "skill_path")}
         if local.kind == "plugin":
             # The Harness consumes a published skill from the plugin.
             agentcore.validate_source(managed, "skill")
-            targets["agentcore"] = Target(None, "skill", f"{local.name} (published plugin skill)")
+            targets["agentcore"] = Target(None, "skill", f"{local.name} (published plugin skill)",
+                                          managed_skill=skill_name, managed_path=skill_path)
         else:
             agentcore.validate_source(managed, local.kind)
-            targets["agentcore"] = local
+            targets["agentcore"] = Target(local.path, local.kind, local.name, local.argv, skill_name, skill_path)
 
     cases = []
     seen = set()
@@ -497,6 +513,52 @@ def run_local_agent(runtime, target, trial, workspace, logs, prompt, timeout):
     return answer, terminal.get("usage")
 
 
+def skill_evidence(runtime, target, trial, logs):
+    cli = runtime.backend
+    if target.kind == "plugin":
+        if cli == "codex":
+            install = logs / "install.json"
+            if not install.is_file():
+                return None
+            try:
+                root = Path(read_json(install)["installedPath"])
+            except (ValueError, KeyError, TypeError):
+                return None
+            if not root.is_relative_to(trial):
+                return None
+        else:
+            root = trial / "plugin"
+        manifest = read_json(target.path / f".{cli}-plugin" / "plugin.json")
+        files = plugin_skills(root, manifest)
+        ids = {f"{target.name}:{name}" for name in files.values()}
+    elif cli == "claude" and runtime.native_claude:
+        files = {trial / "plugin" / "skills" / target.name / "SKILL.md": target.name}
+        ids = {f"eval-target:{target.name}"}
+    else:
+        files = {trial / "home" / f".{cli}" / "skills" / target.name / "SKILL.md": target.name}
+        ids = {target.name}
+    return local_skill_uses(logs / "trace.jsonl", cli, files, ids)
+
+
+@contextmanager
+def trial_directory():
+    path = Path(tempfile.mkdtemp(prefix="simple-plugins-evals-")).resolve()
+    try:
+        yield path
+    finally:
+        # A host's background cache writer can finish just after the CLI exits.
+        for attempt in range(5):
+            try:
+                shutil.rmtree(path)
+                break
+            except OSError as exc:
+                if not path.exists():
+                    break
+                if exc.errno not in (errno.ENOTEMPTY, errno.ENOENT, errno.EEXIST) or attempt == 4:
+                    raise
+                time.sleep(0.1 * (2 ** attempt))
+
+
 def run_trial(suite, case, attempt, arm, runtime, out):
     logs = out / runtime.backend / case.id / f"{attempt:03d}-{arm}"
     logs.mkdir(parents=True)
@@ -504,18 +566,23 @@ def run_trial(suite, case, attempt, arm, runtime, out):
               "arm": arm, "artifacts": str(logs.relative_to(out))}
     started = time.monotonic()
     try:
-        with tempfile.TemporaryDirectory(prefix="simple-plugins-evals-") as temporary:
-            trial = Path(temporary).resolve()
+        with trial_directory() as trial:
             workspace = trial / "workspace"
             copy_fixture(suite.workspace, workspace)
             target = suite.targets[runtime.backend] if arm == "with" else None
             if runtime.backend == "agentcore":
                 answer, result["usage"] = runtime.invoke(case.prompt, arm == "with", logs)
+                if target:
+                    server = suite.agentcore["tool"]["name"] if target.kind == "tool" else None
+                    result["target_uses"] = managed_uses(logs / "trace.jsonl", skill_name=target.managed_skill,
+                                                          skill_path=target.managed_path, server=server)
             else:
                 answer, result["usage"] = run_local_agent(runtime, target, trial, workspace, logs,
                                                           case.prompt, suite.timeout)
                 if target and target.kind == "tool":
                     result["tool_calls"] = observed_tool_calls(logs / "trace.jsonl", runtime.backend, target.name)
+                elif target:
+                    result["target_uses"] = skill_evidence(runtime, target, trial, logs)
             verifier_env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(trial / "home")}
             grades = [
                 grade(check, index, workspace, answer, logs, verifier_env, suite.timeout)
@@ -587,7 +654,7 @@ def finish_run(out, summary, min_with=None, min_delta=None, require_trigger_matc
                 print(f"    Gate failed · {miss}")
         stats = run["triggers"]
         if stats["observed"]:
-            print(f"  Target calls: {stats['calls']} across {stats['triggered']}/{stats['observed']} observed enabled trials.")
+            print(f"  Observed uses: {stats['calls']} across {stats['triggered']}/{stats['observed']} observed enabled trials.")
         if stats["tp"] + stats["tn"] + stats["fp"] + stats["fn"]:
             print(f"  Trigger decisions: TP {stats['tp']}, FP {stats['fp']}, FN {stats['fn']}, TN {stats['tn']}.")
         if stats["unknown"]:
@@ -678,8 +745,6 @@ def main():
         if args.require_trigger_match:
             if not any(case.expect_trigger is not None for case in cases):
                 raise ValueError("--require-trigger-match needs a selected case with expect_trigger")
-            if any(b not in BACKENDS or b not in suite.targets or suite.targets[b].kind != "tool" for b in backends):
-                raise ValueError("--require-trigger-match needs local MCP tool traces on every selected backend")
         if args.model and len(backends) > 1:
             raise ValueError("Use suite.models to pin a separate model for each backend")
         for backend in backends:
@@ -689,6 +754,9 @@ def main():
                 raise ValueError(f"Configure a target for {backend} in the suite")
         if "agentcore" in backends:
             agentcore.validate_fixture(suite.workspace, cases)
+            target = suite.targets["agentcore"]
+            if args.require_trigger_match and target.kind == "skill" and not target.managed_skill:
+                raise ValueError("Set agentcore.skill_name to the plugin's published skill for the trigger gate")
         if args.check:
             validate_files(suite.workspace)
             for target in {suite.targets[backend] for backend in backends if backend != "agentcore"}:

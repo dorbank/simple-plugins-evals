@@ -11,6 +11,22 @@ from simple_plugins_evals import read_json, write_json
 
 
 class ReplayTests(unittest.TestCase):
+    def test_published_example_rows_match_the_three_replays(self):
+        readme = (demo.DEMO.parent / "README.md").read_text()
+        examples = {"routing": "Routing skill", "pickup": "Dispatch MCP tool", "release": "Release Desk plugin"}
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
+            for example, label in examples.items():
+                out = Path(temporary) / example
+                self.assertEqual(demo.replay(example, out, require_trigger_match=True), 0)
+                for backend, run in read_json(out / "summary.json")["backends"].items():
+                    agent = {"codex": "Codex", "claude": "Claude Code"}[backend]
+                    stats = run["triggers"]
+                    passes = [f'{row["passed"]}/{row["total"]}' for row in
+                              (run["overall"]["without"], run["overall"]["with"])]
+                    cells = [label, agent, *passes, str(stats["calls"]), f'{stats["triggered"]}/{stats["observed"]}',
+                             *(str(stats[key]) for key in ("tp", "fp", "fn", "tn"))]
+                    self.assertIn("| " + " | ".join(cells) + " |", readme)
+
     def test_replay_fails_a_changed_acceptance_check_and_writes_reports(self):
         suite_path, title = demo.EXAMPLES["routing"]
         suite = read_json(suite_path)

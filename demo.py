@@ -41,6 +41,9 @@ def replay(example, destination, case_id=None, min_with=None, min_delta=None, op
     comparisons = {}
     for backend, recording_run in recording["backends"].items():
         target = suite.targets[backend]
+        recorded_target = recording.get("target")
+        if recorded_target is not None and recorded_target != {"kind": target.kind, "name": target.name}:
+            raise ValueError("Recorded activations belong to a different target")
         if "tool_server" in recording and (target.kind != "tool" or target.name != recording["tool_server"]):
             raise ValueError("Recorded calls belong to a different MCP server")
         trials = []
@@ -68,6 +71,13 @@ def replay(example, destination, case_id=None, min_with=None, min_delta=None, op
                         ):
                             raise ValueError("Recorded tool_calls needs a server and a list of tool names")
                         trial["tool_calls"] = calls
+                    if "target_uses" in sample:
+                        uses = sample["target_uses"]
+                        if not recorded_target or (uses is not None and (
+                            not isinstance(uses, list) or not all(isinstance(use, str) and use for use in uses)
+                        )):
+                            raise ValueError("Recorded target_uses needs a target and a list of observations or null")
+                        trial["target_uses"] = uses
                     write_json(logs / "result.json", trial)
                     trials.append(trial)
         comparisons[backend] = comparison(suite.targets[backend].name, recording_run["model"], cases, trials)
@@ -88,7 +98,7 @@ def main():
     parser.add_argument("--case", help="Replay one recorded case")
     parser.add_argument("--min-with", type=float, help="Minimum enabled pass rate per case")
     parser.add_argument("--min-delta", type=float, help="Minimum change in pass rate per case")
-    parser.add_argument("--require-trigger-match", action="store_true", help="Gate labeled enabled trials on recorded tool calls")
+    parser.add_argument("--require-trigger-match", action="store_true", help="Gate labeled enabled trials on recorded target uses")
     args = parser.parse_args()
     if args.min_with is not None and not 0 <= args.min_with <= 1:
         parser.error("--min-with must be between 0 and 1")

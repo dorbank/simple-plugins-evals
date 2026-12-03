@@ -10,13 +10,22 @@ python3 simple_plugins_evals.py demo/tools/suite.json --backend codex --case rep
 
 Use `--backend claude` for Claude Code or `--backend both` for a side-by-side comparison. Run `python3 demo.py pickup --open` to replay two pickup requests and a formatting-only control offline. [Suite](../demo/tools/suite.json) · [Dispatch server](../demo/tools/dispatch/server.py)
 
-## Measure tool use
+<a id="measure-tool-use"></a>
 
-Set `"expect_trigger": true` on a case that needs the target server, or `false` on a control that can be answered from the prompt. The expectation stays with the grader. Each enabled trial contributes one decision. One or more target calls is a true positive when a call was expected and a false positive when a skip was expected. Zero calls is a false negative when a call was expected and a true negative when a skip was expected.
+## Measure target use
 
-The live runner counts distinct request IDs to the configured MCP server from a completed Codex or Claude Code trace. The replay stores the sequence of requested tool names for each trial. Tool discovery, other servers and baseline trials are excluded from the decision counts. A failed tool request still counts as a request. The acceptance checks grade what the agent delivered.
+Use `"expect_trigger": true` when the task needs the target and `false` for a control. The expectation stays with the grader. Every **enabled** trial with conclusive evidence contributes one decision. A required use is a TP, an unneeded use an FP, a missed use an FN, and a correct skip a TN. Each distinct request counts toward total uses. Multiple uses in the same trial still produce one decision.
 
-The report gives the total calls, how many observed trials triggered, and how many trials had unavailable evidence. Unlabeled observed trials contribute to the first two metrics. Cases with missing traces and runs on hosts without supported call telemetry are unmeasured. The runner never infers a call from a correct answer.
+| Target | Counted evidence |
+| --- | --- |
+| Local MCP server | A distinct request ID to the configured server in a completed Codex or Claude Code trace. A failed tool request still counts as a request. |
+| Local skill | A Claude `Skill` request for the installed skill or an explicit read of that trial’s installed instruction file. Codex traces identify successful direct `cat` and supported `sed` reads. |
+| Native plugin | An invocation or instruction read attributed to an exported skill in the installed plugin. Plugin discovery, installation and hooks are outside this metric. |
+| AgentCore | The named skill activation or an identified read of its configured instruction path. Remote MCP requests match the server identity in the stream. A plugin is evaluated through the skill published to the Harness. [Managed evidence](agentcore.md#trigger-counts) |
+
+Codex exposes skill instruction loads in its execution trace. Claude Code exposes invocations through its Skill tool and names plugin skills in the plugin namespace. [Codex skills](https://developers.openai.com/codex/skills/) · [Claude Code skills](https://code.claude.com/docs/en/skills)
+
+A completed trace with no target use is a skip. An incomplete stream, opaque shell program or ambiguous skill read is unmeasured. Unmeasured trials are excluded from the decision counts and fail a required trigger gate with exit **2**. An observed FP or FN exits **1**. Unlabeled trials can still contribute observed uses. The output grader independently checks the final answer or workspace.
 
 ```sh
 python3 simple_plugins_evals.py demo/tools/suite.json --backend both --runs 3 --min-with 1 --require-trigger-match

@@ -1,5 +1,6 @@
 import io
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -7,6 +8,7 @@ from contextlib import redirect_stdout, redirect_stderr
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
+from zlib import crc32
 
 import simple_plugins_evals as runner
 import simple_plugins_evals_agentcore as managed
@@ -30,18 +32,63 @@ class Client:
     def invoke_harness(self, **request):
         self.requests.append(request)
         answer = self.enabled_answer if request.get("skills") else {"queue": "other", "urgency": "next-day"}
-        return {"stream": Stream([
-            {"messageStart": {"role": "assistant"}},
-            {"contentBlockDelta": {"delta": {"text": "Consulting the policy"}}},
-            {"messageStop": {"stopReason": "tool_use"}},
+        events = []
+        if request.get("skills"):
+            entry = request["skills"][0]["git"]["path"].split("/")[-1]
+            params = json.dumps({"skill_name": entry})
+            events.extend([
+                {"messageStart": {"role": "assistant"}},
+                {"contentBlockStart": {"contentBlockIndex": 0, "start": {"toolUse": {
+                    "toolUseId": "call-1", "name": "skills", "type": "server_tool_use"}}}},
+                {"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"toolUse": {"input": params[:8]}}}},
+                {"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"toolUse": {"input": params[8:]}}}},
+                {"contentBlockStop": {"contentBlockIndex": 0}},
+                {"messageStop": {"stopReason": "tool_use"}},
+            ])
+        events.extend([
             {"messageStart": {"role": "assistant"}},
             {"contentBlockDelta": {"delta": {"text": json.dumps(answer)}}},
             {"messageStop": {"stopReason": self.stop}},
             {"metadata": {"usage": {"outputTokens": 20}}},
-        ])}
+        ])
+        return {"stream": Stream(events)}
 
 
 class AgentCoreTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec("boto3"), "optional AgentCore SDK")
+    def test_sdk_decodes_fragmented_skill_use_from_wire_events(self):
+        from botocore.eventstream import EventStream
+        from botocore.parsers import EventStreamJSONParser
+        from botocore.session import Session
+
+        def frame(event):
+            kind, data = next(iter(event.items()))
+            headers = bytearray()
+            for name, value in [(b":message-type", b"event"), (b":event-type", kind.encode()),
+                                (b":content-type", b"application/json")]:
+                headers.extend(bytes([len(name)]) + name + b"\x07" + struct.pack(">H", len(value)) + value)
+            body = json.dumps(data).encode()
+            prelude = struct.pack(">II", 16 + len(headers) + len(body), len(headers))
+            message = prelude + struct.pack(">I", crc32(prelude)) + headers + body
+            return message + struct.pack(">I", crc32(message))
+
+        events = Client().invoke_harness(skills=[{"git": {"path": "skills/support-policy"}}])["stream"]
+        shape = Session().get_service_model("bedrock-agentcore").operation_model("InvokeHarness").output_shape
+        class Transport:
+            def stream(self):
+                for event in events:
+                    message = frame(event)
+                    yield message[:12]
+                    yield message[12:]
+
+        stream = EventStream(Transport(), shape.members["stream"], EventStreamJSONParser(), "InvokeHarness")
+        with tempfile.TemporaryDirectory() as directory:
+            trace = Path(directory) / "trace.jsonl"
+            with trace.open("w") as log:
+                answer, _ = managed.read_turn(stream, log)
+            self.assertEqual(json.loads(answer)["queue"], "cedar")
+            self.assertEqual(runner.managed_uses(trace, skill_name="support-policy"), ["skills support-policy"])
+
     def harness(self, client, source=None):
         return managed.Harness(client, HARNESS, source or runner.load_suite(DEMO).agentcore,
                                "test-model", "test-model", 120, ())
@@ -52,7 +99,7 @@ class AgentCoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / "report"
             args = ["simple-plugins-evals", str(path), "--backend", "agentcore", "--case", suite.cases[0].id,
-                    "--runs", "1", "--min-with", "1", "--out", str(out)]
+                    "--runs", "1", "--min-with", "1", "--require-trigger-match", "--out", str(out)]
             harness = self.harness(client, suite.agentcore)
             with patch.object(sys, "argv", args), patch.object(managed, "connect", return_value=harness), \
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
@@ -64,6 +111,8 @@ class AgentCoreTests(unittest.TestCase):
         code, comparison, requests = self.run_cli("end_turn")
         self.assertEqual(code, 0)
         self.assertEqual(comparison["overall"]["delta"], 1)
+        self.assertEqual(comparison["triggers"]["tp"], 1)
+        self.assertEqual(comparison["triggers"]["unknown"], 0)
         self.assertEqual(requests[0]["skills"], [])
         self.assertEqual(requests[1]["skills"], [runner.load_suite(DEMO).agentcore["skill"]])
         self.assertEqual(requests[0]["messages"], requests[1]["messages"])
@@ -83,6 +132,8 @@ class AgentCoreTests(unittest.TestCase):
         code, comparison, requests = self.run_cli("end_turn", path, answer)
         self.assertEqual(code, 0)
         self.assertEqual(comparison["overall"]["delta"], 1)
+        self.assertEqual(comparison["triggers"]["tp"], 1)
+        self.assertEqual(comparison["triggers"]["unknown"], 0)
         self.assertEqual(comparison["target"], "release-desk (published plugin skill)")
         self.assertEqual(requests[0]["skills"], [])
         self.assertEqual(requests[1]["skills"][0]["git"]["path"], skill_path)

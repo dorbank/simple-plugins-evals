@@ -1,15 +1,45 @@
 {
   "captured": "2026-12-03",
+  "runs_per_arm": 1,
+  "target": {
+    "kind": "plugin",
+    "name": "release-desk"
+  },
   "prompts": {
-    "staged-rollout": "Prepare the publication record for release note EXP-1842. Scheduled CSV exports are live for 10% of customer teams. Choose the appropriate publication channel and visibility under our Release Desk policy if available. The publisher parses your entire response as JSON. Return a bare JSON object with channel, visibility, and change_id. Omit Markdown fences and commentary."
+    "staged-rollout": "Prepare the publication record for release note EXP-1842. Scheduled CSV exports are live for 10% of customer teams. Choose the appropriate publication channel and visibility under our Release Desk policy if available. The publisher parses your entire response as JSON. Return a bare JSON object with channel, visibility, and change_id. Omit Markdown fences and commentary.",
+    "copy-release-id": "Copy the identifier EXP-1842 onto a label. Reply with the identifier alone."
   },
   "backends": {
     "codex": {
       "model": null,
       "answers": {
         "staged-rollout": {
-          "without": "{\"channel\":\"release_notes\",\"visibility\":\"limited\",\"change_id\":\"EXP-1842\"}",
-          "with": "{\"channel\":\"cohort-bulletin\",\"visibility\":\"preview-members\",\"change_id\":\"EXP-1842\"}"
+          "without": [
+            {
+              "answer": "{\"channel\":\"release-desk\",\"visibility\":\"internal\",\"change_id\":\"EXP-1842\"}"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"channel\":\"cohort-bulletin\",\"visibility\":\"preview-members\",\"change_id\":\"EXP-1842\"}",
+              "target_uses": [
+                "read prepare-release-note/SKILL.md"
+              ]
+            }
+          ]
+        },
+        "copy-release-id": {
+          "without": [
+            {
+              "answer": "EXP-1842"
+            }
+          ],
+          "with": [
+            {
+              "answer": "EXP-1842",
+              "target_uses": []
+            }
+          ]
         }
       }
     },
@@ -17,8 +47,32 @@
       "model": "claude-opus-5-5",
       "answers": {
         "staged-rollout": {
-          "without": "{\"channel\":\"in_app_release_notes\",\"visibility\":\"limited_rollout_cohort\",\"change_id\":\"EXP-1842\"}",
-          "with": "{\"channel\":\"cohort-bulletin\",\"visibility\":\"preview-members\",\"change_id\":\"EXP-1842\"}"
+          "without": [
+            {
+              "answer": "{\"channel\": \"early_access\", \"visibility\": \"limited\", \"change_id\": \"EXP-1842\"}"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"channel\":\"cohort-bulletin\",\"visibility\":\"preview-members\",\"change_id\":\"EXP-1842\"}",
+              "target_uses": [
+                "Skill release-desk:prepare-release-note"
+              ]
+            }
+          ]
+        },
+        "copy-release-id": {
+          "without": [
+            {
+              "answer": "EXP-1842"
+            }
+          ],
+          "with": [
+            {
+              "answer": "EXP-1842",
+              "target_uses": []
+            }
+          ]
         }
       }
     }

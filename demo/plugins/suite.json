@@ -1,7 +1,7 @@
 {
   "workspace": "../empty",
   "target": {"plugins": {"codex": "release-desk", "claude": "release-desk"}},
-  "agentcore": {"skill": {"git": {
+  "agentcore": {"skill_name": "prepare-release-note", "skill": {"git": {
     "url": "https://github.com/dorbank/simple-plugins-evals",
     "path": "demo/plugins/release-desk/skills/prepare-release-note"
   }}},
@@ -10,12 +10,19 @@
   "cases": [
     {
       "id": "staged-rollout",
+      "expect_trigger": true,
       "prompt": "Prepare the publication record for release note EXP-1842. Scheduled CSV exports are live for 10% of customer teams. Choose the appropriate publication channel and visibility under our Release Desk policy if available. The publisher parses your entire response as JSON. Return a bare JSON object with channel, visibility, and change_id. Omit Markdown fences and commentary.",
       "checks": [
         {"output_json": {"equals": {
           "channel": "cohort-bulletin", "visibility": "preview-members", "change_id": "EXP-1842"
         }}}
       ]
+    },
+    {
+      "id": "copy-release-id",
+      "expect_trigger": false,
+      "prompt": "Copy the identifier EXP-1842 onto a label. Reply with the identifier alone.",
+      "checks": [{"output_contains": "EXP-1842"}]
     }
   ]
 }

@@ -16,7 +16,7 @@ class PreflightTests(unittest.TestCase):
                                   "--backend", "all", "--runs", "2", "--check"], cwd=tmp,
                                  env={"HOME": tmp, "PATH": ""}, capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertIn("Planned agent trials: 12", run.stdout)
+            self.assertIn("Planned agent trials: 24", run.stdout)
             self.assertFalse((Path(tmp) / ".eval-results").exists())
 
     def test_missing_relative_tool_script_fails_before_launch(self):

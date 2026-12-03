@@ -75,7 +75,7 @@ def trigger_summary(trials, expected):
     for trial in trials:
         if trial["arm"] != "with":
             continue
-        calls = trial.get("tool_calls")
+        calls = trial.get("target_uses", trial.get("tool_calls"))
         if calls is None or trial["status"] == "error":
             counts["unknown"] += 1
             continue
@@ -92,9 +92,9 @@ def _trigger_note(row):
     stats = row.get("triggers", {})
     expected = row.get("expect_trigger")
     if not stats.get("observed"):
-        return "Tool use unmeasured"
+        return "Target use unmeasured"
     count = stats["calls"]
-    note = f'{_plural(count, "call")} · triggered in {stats["triggered"]}/{stats["observed"]} observed trials'
+    note = f'{_plural(count, "use")} · triggered in {stats["triggered"]}/{stats["observed"]} observed trials'
     if expected is not None:
         note += " · " + ("call expected" if expected else "skip expected")
     if stats["unknown"]:
@@ -120,9 +120,9 @@ def _trigger_table(summary):
     return rows
 
 
-TRIGGER_HEADERS = ["Backend", "Tool calls", "Trials with a call", "Correct calls (TP)", "Unneeded calls (FP)",
-                   "Missed calls (FN)", "Correct skips (TN)", "Unmeasured trials"]
-TRIGGER_NOTE = ("Enabled trials only. One or more calls to the target server count as one trigger. "
+TRIGGER_HEADERS = ["Backend", "Observed uses", "Trials triggered", "Expected uses (TP)", "Unneeded uses (FP)",
+                   "Missed uses (FN)", "Correct skips (TN)", "Unmeasured trials"]
+TRIGGER_NOTE = ("Enabled trials only. One or more observed uses of the target count as one triggered trial. "
                 "Each labeled trial expects a call or a skip. A dash means there were no observed trials for that count.")
 
 
@@ -176,7 +176,7 @@ def _gate_text(summary, min_with, min_delta, require_trigger_match):
     if min_delta is not None:
         thresholds.append(f"change ≥ {_delta(min_delta)}")
     if require_trigger_match:
-        thresholds.append("observed tool use matching every labeled enabled trial")
+        thresholds.append("observed target use matching every labeled enabled trial")
     if not thresholds:
         return None, None
     rule = "Each case requires " + " and ".join(thresholds) + "."
@@ -242,13 +242,13 @@ def _markdown(summary, min_with, min_delta, require_trigger_match):
         lines.append(f'| {_md(_name(backend))} | {_arm_score(row["without"])} | '
                      f'{_arm_score(row["with"])} | {_delta(row["delta"])} |')
     rows = _trigger_table(summary)
-    lines.extend(["", "### Tool use", ""])
+    lines.extend(["", "### Target use", ""])
     if rows:
         lines.extend([TRIGGER_NOTE, "", "| " + " | ".join(TRIGGER_HEADERS) + " |",
                       "|" + " --- |" * len(TRIGGER_HEADERS)])
         lines.extend("| " + " | ".join(_md(cell) for cell in row) + " |" for row in rows)
     else:
-        lines.append("Tool use was not measured in this run.")
+        lines.append("Target use was not measured in this run.")
     lines.extend(["", "### Case results", "", "| Case | Backend | Task impact | Target use |",
                   "| --- | --- | --- | --- |"])
     for backend, run in summary["backends"].items():
@@ -462,10 +462,10 @@ def _trial_card(out, label, trial):
         detail = _check_detail(grade)
         checks.append(f'<li><span>{outcome}</span> · {text}{detail}</li>')
     checklist = '<ul class="checks">' + "".join(checks) + "</ul>" if checks else ""
-    calls = trial.get("tool_calls")
+    calls = trial.get("target_uses", trial.get("tool_calls"))
     if calls is not None and status != "error":
         observed = ", ".join(escape(name) for name in calls) if calls else "None"
-        checklist += f'<p class="section-note">Target tool calls · {observed}</p>'
+        checklist += f'<p class="section-note">Observed target uses · {observed}</p>'
     excerpt = trial.get("error") if status == "error" else _answer_excerpt(out, trial)
     evidence = f"<pre>{escape(excerpt)}</pre>" if excerpt else ""
     return f'<div class="trial">{head}{checklist}{evidence}</div>'
@@ -537,7 +537,7 @@ def _html(out, summary, min_with, min_delta, require_trigger_match):
     mode, source = _provenance(summary)
     trigger_rows = _trigger_table(summary)
     triggers = (f'<p class="section-note">{TRIGGER_NOTE}</p>{_html_table(TRIGGER_HEADERS, trigger_rows, "trace-table")}'
-                if trigger_rows else '<p class="section-note">Tool use was not measured in this run.</p>')
+                if trigger_rows else '<p class="section-note">Target use was not measured in this run.</p>')
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · Simple Plugins Evals</title><style>{STYLE}</style></head>
@@ -546,8 +546,8 @@ def _html(out, summary, min_with, min_delta, require_trigger_match):
 <p class="meta"><span>{source}</span><span>{_plural(len(case_names), "case")}</span><span>{_plural(summary["runs_per_arm"], "trial")} per case and arm</span></p></header>
 <section class="overview" aria-labelledby="overall"><h2 id="overall">Trials passing every acceptance check</h2>{lanes}</section>
 <p class="section-note">Baseline runs have the target disabled. Enabled runs have it available. Change is measured in percentage points.</p>{gate_html}
-<section aria-labelledby="triggers"><div class="section-head"><h2 id="triggers">Tool use</h2></div>{triggers}</section>
-<section aria-labelledby="cases"><div class="section-head"><h2 id="cases">Case results</h2><p class="note">Expand a case for each check, tool call and reply.</p></div>
+<section aria-labelledby="triggers"><div class="section-head"><h2 id="triggers">Target use</h2></div>{triggers}</section>
+<section aria-labelledby="cases"><div class="section-head"><h2 id="cases">Case results</h2><p class="note">Expand a case for each check, target use and reply.</p></div>
 <div class="matrix" style="--backends:{len(backends)}"><div class="matrix-header"><span>Case and acceptance checks</span>{headings}</div>{rows}</div></section>
 </main><footer>{_sample_note(summary)}</footer></div></body></html>
 """

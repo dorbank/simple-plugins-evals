@@ -10,28 +10,39 @@
   "cases": [
     {
       "id": "duplicate-charge",
+      "expect_trigger": true,
       "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer was charged twice for the same plan. Reply with just a JSON object with the queue and urgency fields.",
       "checks": [{"output_json": {"equals": {"queue": "cedar", "urgency": "next-day"}}}]
     },
     {
       "id": "tenant-lockout",
+      "expect_trigger": true,
       "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. Every user at the customer organization is locked out. Reply with just a JSON object with the queue and urgency fields.",
       "checks": [{"output_json": {"equals": {"queue": "birch", "urgency": "immediate"}}}]
     },
     {
       "id": "personal-data-export",
+      "expect_trigger": true,
       "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer requests an export of their personal data. Reply with just a JSON object with the queue and urgency fields.",
       "checks": [{"output_json": {"equals": {"queue": "maple", "urgency": "next-day"}}}]
     },
     {
       "id": "single-user-lockout",
+      "expect_trigger": true,
       "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. One user cannot log in and everyone else can. Reply with just a JSON object with the queue and urgency fields.",
       "checks": [{"output_json": {"equals": {"queue": "birch", "urgency": "standard"}}}]
     },
     {
       "id": "feature-request",
+      "expect_trigger": true,
       "prompt": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer requests a dark mode feature. Reply with just a JSON object with the queue and urgency fields.",
       "checks": [{"output_json": {"equals": {"queue": "spruce", "urgency": "standard"}}}]
+    },
+    {
+      "id": "copy-reference",
+      "expect_trigger": false,
+      "prompt": "Copy the reference OAK-104 into the subject line. Reply with the reference alone.",
+      "checks": [{"output_contains": "OAK-104"}]
     }
   ]
 }

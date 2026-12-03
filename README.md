@@ -1,42 +1,39 @@
 # Simple Plugins Evals
 
-What changes when you give an agent one skill, plugin, or tool? Run the same task twice, grade both answers with the same checks, and open them side by side. Use the HTML report for a demo and the same results as a CI gate.
+Compare task pass rates with a skill, plugin, or MCP tool disabled and enabled. Get observed trigger counts, false positives, false negatives, an HTML comparison, and Markdown, JSON and JUnit output for CI.
 
 ## Example output
 
-Does a dispatch tool help an agent find a replacement without getting in the way of a simpler task? We gave Codex and Claude Code two pickup tickets and one label to format. Each agent tried every task twice with the tool disabled (baseline) and twice with it enabled. These are the results from all **24 recorded trials**.
+| Capability | Agent | Baseline passes | Enabled passes | Uses | Triggered trials | TP | FP | FN | TN |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Routing skill | Codex | 1/6 | 6/6 | 5 | 5/6 | 5 | 0 | 0 | 1 |
+| Routing skill | Claude Code | 1/6 | 6/6 | 5 | 5/6 | 5 | 0 | 0 | 1 |
+| Dispatch MCP tool | Codex | 2/6 | 6/6 | 4 | 4/6 | 4 | 0 | 0 | 2 |
+| Dispatch MCP tool | Claude Code | 2/6 | 4/6 | 4 | 4/6 | 4 | 0 | 0 | 2 |
+| Release Desk plugin | Codex | 1/2 | 2/2 | 1 | 1/2 | 1 | 0 | 0 | 1 |
+| Release Desk plugin | Claude Code | 1/2 | 2/2 | 1 | 1/2 | 1 | 0 | 0 | 1 |
 
-| Task | Acceptance checks on the final answer | Codex baseline | Codex enabled | Claude Code baseline | Claude Code enabled |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Find pickup for RMA-2047 | Contains both `Alder Quay` and `KITE-6031` | 0/2 | 2/2 | 0/2 | 2/2 |
-| Find pickup for RMA-8192 | Contains both `Fennel Yard` and `TERN-8104` | 0/2 | 2/2 | 0/2 | 2/2 |
-| Format a ticket label | Entire reply parses as JSON equal to `{"ticket":"RMA-2047"}` | 2/2 | 2/2 | 2/2 | **0/2** |
-| **Trials passing every check** | | **2/6** | **6/6** | **2/6** | **4/6** |
+These are **56 recorded trials** across both arms. Trigger decisions use the enabled arm. TP is a required use, FP an unnecessary use, FN a missed use, and TN a correct skip. Each trial gets one decision regardless of how many times the target ran.
 
-Codex gained **66.7 percentage points** in overall pass rate. Claude Code gained **33.3 points**, with a regression on the label. Both enabled Claude replies wrapped the right JSON in a Markdown code fence. Both failed the raw-JSON check for the label printer. [Recorded replies and target calls](demo/recordings/pickup.json)
+| Acceptance check | What the agents did |
+| --- | --- |
+| **Skill** · Route a duplicate charge to `cedar` with `next-day` urgency. | Both baseline replies chose `billing`. Codex read the policy’s `SKILL.md` and Claude Code invoked `support-policy`. Both then returned the required JSON. Both skipped the skill when asked to copy `OAK-104`. |
+| **MCP** · Return depot `Alder Quay` and code `KITE-6031` for ticket RMA-2047. | Both agents found the values with dispatch enabled. On the formatting control, both correctly skipped dispatch, but Claude Code wrapped its JSON in Markdown and failed both enabled trials. |
+| **Plugin** · Produce a publication record for a 10% rollout. | Both used the plugin’s `prepare-release-note` skill and returned `cohort-bulletin` and `preview-members`. Both skipped it when asked to copy a release ID. |
 
-**Did the tool trigger when it should?** Each agent had four enabled trials that needed a lookup and two that only needed formatting. The runner counted requests to the dispatch server in each CLI trace. Multiple requests in one trial count as one trigger decision.
+[Routing report](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.6.0/routing.html) · [Dispatch report](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.6.0/sample-report.html) · [Release Desk report](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.6.0/release-desk.html) · [Recorded answers and observations](demo/recordings/)
 
-| Backend | Tool calls | Enabled trials with a call | Correct calls (TP) | Unneeded calls (FP) | Missed calls (FN) | Correct skips (TN) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Codex | 4 | 4/6 | 4 | 0 | 0 | 2 |
-| Claude Code | 4 | 4/6 | 4 | 0 | 0 | 2 |
-
-Both agents skipped dispatch on the label task every time. This is why the report checks the tool decision and the final answer independently. The zero false positives and false negatives describe these six enabled trials per agent. [Download the standalone report](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.5.0/sample-report.html)
-
-## Try it in 30 seconds
-
-From a fresh clone, run the demo with Python 3.10+ on macOS or Linux. It regrades the recorded answers and tool calls offline.
+## Replay locally
 
 ```sh
 git clone https://github.com/dorbank/simple-plugins-evals.git
 cd simple-plugins-evals
-python3 demo.py --open
+python3 demo.py routing --open
+python3 demo.py pickup --open
+python3 demo.py release --open
 ```
 
-Expand **format-ticket** to see the expected JSON, both agents’ replies and the observed calls. Omit `--open` on a headless machine. For the shared routing skill, run `python3 demo.py routing`. For the Release Desk plugin, run `python3 demo.py release`.
-
-[![Dispatch report showing task pass rates, observed tool use and acceptance checks](docs/comparison.png)](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.5.0/sample-report.html)
+Requires Python 3.10+ on macOS or Linux. Replays run offline. Omit `--open` in CI. On AgentCore, the runner reads Harness stream events and measures a plugin through its published skill. The table above contains live Codex and Claude Code recordings. [AgentCore setup and evidence](docs/agentcore.md#trigger-counts)
 
 ## Install the evaluator as a plugin
 
@@ -80,7 +77,7 @@ This makes four calls, one per arm on each local CLI. Select `codex` or `claude`
 | Claude Code | Sign in on a current CLI with restricted mode, or set `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. |
 | AgentCore | Install `python -m pip install '.[agentcore]'` in a virtual environment. Set `AGENTCORE_HARNESS_ARN` and configure AWS credentials for a ready SigV4 Harness. [Setup and permissions](docs/agentcore.md) |
 
-The shared routing and pickup examples were exercised live on Codex and Claude Code. AgentCore integration tests exercise the real AWS SDK request path and streamed response handling with a local transport. A live managed run requires your Harness.
+AgentCore integration tests cover the SDK request and streamed activation evidence using a local transport. Live managed trials use your configured Harness.
 
 ## Choose a starting point
 
@@ -125,7 +122,7 @@ To reproduce the label regression offline, run the recorded suite with both gate
 python3 demo.py pickup --min-with 1 --require-trigger-match --out results/pickup
 ```
 
-For your own local MCP tool suite, label lookup cases with `"expect_trigger": true` and control cases with `false`. Add `--require-trigger-match` to fail CI on any observed false positive or false negative. Missing required trace evidence exits **2**. Skill, plugin and AgentCore reports show task impact and mark trigger counts as unmeasured. [Trigger measurement](docs/tools.md#measure-tool-use)
+Label a case that needs the target with `"expect_trigger": true` and a control with `false`. Add `--require-trigger-match` to fail CI on an unnecessary or missed activation. An inconclusive required observation exits **2**. [What counts as a trigger](docs/tools.md#measure-target-use)
 
 For a live pass-rate gate on a skill, run the following.
 

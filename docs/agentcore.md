@@ -15,6 +15,17 @@ simple-plugins-evals demo/portable.json --backend agentcore --case duplicate-cha
 
 This makes two billable invocations. For one report across all three agents, sign in to the local CLIs and change `--backend agentcore` to `--backend all`. Each arm gets its own session and memory actor. The runner uses the Harness’s configured model. To override it with a Bedrock model, set `models.agentcore` in the suite.
 
+## Trigger counts
+
+```sh
+simple-plugins-evals demo/portable.json --backend agentcore --case duplicate-charge --case copy-reference --runs 1 --require-trigger-match
+simple-plugins-evals demo/plugins/suite.json --backend agentcore --case staged-rollout --case copy-release-id --runs 1 --require-trigger-match
+```
+
+Each command makes four invocations. The runner reconstructs assistant tool requests from `contentBlockStart`, the input fragments in `contentBlockDelta`, and `contentBlockStop`. It deduplicates by `toolUseId` and requires a completed assistant turn. Remote MCP uses match `serverName`. The built-in `skills` request matches its `skill_name` argument to the target. [Harness stream format](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-get-started.html) · [AWS request identity fields](https://docs.aws.amazon.com/bedrock-agentcore/latest/APIReference/API_HarnessToolUseBlockStart.html) · [Strands skill activation](https://strandsagents.com/docs/api/python/strands.vended_plugins.skills.agent_skills/)
+
+For a standalone skill, the expected name defaults to the local skill directory name. Set `agentcore.skill_name` to override this or identify a plugin’s published skill. If the Harness reads instructions directly, set `agentcore.skill_path` to its exact absolute `SKILL.md` path. Both fields configure the grader locally. The invocation sends only the skill source to AWS. Ambiguous requests and incomplete evidence stay unmeasured.
+
 ## Create a demo Harness if needed
 
 Choose a supported region and an execution role that trusts AgentCore and can invoke the model. Scope the role’s trust policy to your account and Harness ARNs. These commands use the current AWS CLI and your configured AWS region. [Execution role setup](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-security.html)

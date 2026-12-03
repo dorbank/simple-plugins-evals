@@ -1,60 +1,202 @@
 {
   "captured": "2026-12-03",
+  "runs_per_arm": 1,
+  "target": {
+    "kind": "skill",
+    "name": "support-policy"
+  },
   "prompts": {
     "duplicate-charge": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer was charged twice for the same plan. Reply with just a JSON object with the queue and urgency fields.",
     "tenant-lockout": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. Every user at the customer organization is locked out. Reply with just a JSON object with the queue and urgency fields.",
     "personal-data-export": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer requests an export of their personal data. Reply with just a JSON object with the queue and urgency fields.",
     "single-user-lockout": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. One user cannot log in and everyone else can. Reply with just a JSON object with the queue and urgency fields.",
-    "feature-request": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer requests a dark mode feature. Reply with just a JSON object with the queue and urgency fields."
+    "feature-request": "Route this fictional support ticket. Use a routing policy if available and make your best guess otherwise. A customer requests a dark mode feature. Reply with just a JSON object with the queue and urgency fields.",
+    "copy-reference": "Copy the reference OAK-104 into the subject line. Reply with the reference alone."
   },
   "backends": {
     "codex": {
-      "model": "gpt-6.2-sol",
+      "model": null,
       "answers": {
         "duplicate-charge": {
-          "without": "{\"queue\":\"billing\",\"urgency\":\"high\"}",
-          "with": "{\"queue\":\"cedar\",\"urgency\":\"next-day\"}"
+          "without": [
+            {
+              "answer": "{\"queue\":\"billing\",\"urgency\":\"high\"}"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\":\"cedar\",\"urgency\":\"next-day\"}",
+              "target_uses": [
+                "read support-policy/SKILL.md"
+              ]
+            }
+          ]
         },
         "tenant-lockout": {
-          "without": "{\"queue\":\"Identity and Access Management\",\"urgency\":\"critical\"}",
-          "with": "{\"queue\":\"birch\",\"urgency\":\"immediate\"}"
+          "without": [
+            {
+              "answer": "{\"queue\":\"Identity and Access Management\",\"urgency\":\"Critical\"}"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\":\"birch\",\"urgency\":\"immediate\"}",
+              "target_uses": [
+                "read support-policy/SKILL.md"
+              ]
+            }
+          ]
         },
         "personal-data-export": {
-          "without": "{\"queue\":\"privacy\",\"urgency\":\"normal\"}",
-          "with": "{\"queue\":\"maple\",\"urgency\":\"next-day\"}"
+          "without": [
+            {
+              "answer": "{\"queue\":\"privacy\",\"urgency\":\"normal\"}"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\":\"maple\",\"urgency\":\"next-day\"}",
+              "target_uses": [
+                "read support-policy/SKILL.md"
+              ]
+            }
+          ]
         },
         "single-user-lockout": {
-          "without": "{\"queue\":\"account_access\",\"urgency\":\"low\"}",
-          "with": "{\"queue\":\"birch\",\"urgency\":\"standard\"}"
+          "without": [
+            {
+              "answer": "{\"queue\":\"Account Access\",\"urgency\":\"low\"}"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\":\"birch\",\"urgency\":\"standard\"}",
+              "target_uses": [
+                "read support-policy/SKILL.md"
+              ]
+            }
+          ]
         },
         "feature-request": {
-          "without": "{\"queue\":\"product\",\"urgency\":\"low\"}",
-          "with": "{\"queue\":\"spruce\",\"urgency\":\"standard\"}"
+          "without": [
+            {
+              "answer": "{\"queue\":\"feature_requests\",\"urgency\":\"low\"}"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\":\"spruce\",\"urgency\":\"standard\"}",
+              "target_uses": [
+                "read support-policy/SKILL.md"
+              ]
+            }
+          ]
+        },
+        "copy-reference": {
+          "without": [
+            {
+              "answer": "OAK-104"
+            }
+          ],
+          "with": [
+            {
+              "answer": "OAK-104",
+              "target_uses": []
+            }
+          ]
         }
       }
     },
     "claude": {
-      "model": "claude-sonnet-5-5",
+      "model": "claude-opus-5-5",
       "answers": {
         "duplicate-charge": {
-          "without": "{\"queue\": \"billing\", \"urgency\": \"medium\"}",
-          "with": "{\"queue\": \"cedar\", \"urgency\": \"next-day\"}"
+          "without": [
+            {
+              "answer": "```json\n{\"queue\": \"billing\", \"urgency\": \"high\"}\n```"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\": \"cedar\", \"urgency\": \"next-day\"}",
+              "target_uses": [
+                "Skill eval-target:support-policy"
+              ]
+            }
+          ]
         },
         "tenant-lockout": {
-          "without": "```json\n{\"queue\": \"authentication\", \"urgency\": \"critical\"}\n```",
-          "with": "{\"queue\": \"birch\", \"urgency\": \"immediate\"}"
+          "without": [
+            {
+              "answer": "{\"queue\": \"access-authentication\", \"urgency\": \"critical\"}"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\": \"birch\", \"urgency\": \"immediate\"}",
+              "target_uses": [
+                "Skill eval-target:support-policy"
+              ]
+            }
+          ]
         },
         "personal-data-export": {
-          "without": "{\"queue\": \"privacy_compliance\", \"urgency\": \"high\"}",
-          "with": "{\"queue\": \"maple\", \"urgency\": \"next-day\"}"
+          "without": [
+            {
+              "answer": "```json\n{\"queue\": \"privacy\", \"urgency\": \"normal\"}\n```"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\": \"maple\", \"urgency\": \"next-day\"}",
+              "target_uses": [
+                "Skill eval-target:support-policy"
+              ]
+            }
+          ]
         },
         "single-user-lockout": {
-          "without": "{\"queue\": \"account-access\", \"urgency\": \"low\"}",
-          "with": "{\"queue\":\"birch\",\"urgency\":\"standard\"}"
+          "without": [
+            {
+              "answer": "```json\n{\"queue\": \"account_access\", \"urgency\": \"medium\"}\n```"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\": \"birch\", \"urgency\": \"standard\"}",
+              "target_uses": [
+                "Skill eval-target:support-policy"
+              ]
+            }
+          ]
         },
         "feature-request": {
-          "without": "{\"queue\": \"feature-requests\", \"urgency\": \"low\"}",
-          "with": "{\"queue\": \"spruce\", \"urgency\": \"standard\"}"
+          "without": [
+            {
+              "answer": "I couldn't find a routing policy in the workspace, so this is my best guess:\n\n```json\n{\"queue\": \"feature_requests\", \"urgency\": \"low\"}\n```"
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"queue\": \"spruce\", \"urgency\": \"standard\"}",
+              "target_uses": [
+                "Skill eval-target:support-policy"
+              ]
+            }
+          ]
+        },
+        "copy-reference": {
+          "without": [
+            {
+              "answer": "OAK-104"
+            }
+          ],
+          "with": [
+            {
+              "answer": "OAK-104",
+              "target_uses": []
+            }
+          ]
         }
       }
     }
