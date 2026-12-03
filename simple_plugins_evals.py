@@ -2,6 +2,7 @@
 """Compare agent outcomes with a skill, plugin, or tool enabled and disabled."""
 
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 import simple_plugins_evals_agentcore as agentcore
-from eval_reports import gate_exit_code, write_reports
+from eval_reports import check_name, check_score, gate_exit_code, impact, missed_gates, trigger_summary, write_reports
 
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -35,6 +36,7 @@ class Case:
     id: str
     prompt: str
     checks: list[dict]
+    expect_trigger: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -160,7 +162,9 @@ def load_suite(path):
         prompt = entry["prompt"]
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError(f"{case_id} needs a prompt")
-        cases.append(Case(case_id, prompt, checks))
+        if "expect_trigger" in entry and type(entry["expect_trigger"]) is not bool:
+            raise ValueError(f"{case_id}.expect_trigger must be true or false")
+        cases.append(Case(case_id, prompt, checks, entry.get("expect_trigger")))
     if not cases:
         raise ValueError("Add at least one case to the suite")
 
@@ -264,10 +268,16 @@ def grade(check, index, workspace, answer, logs, env, timeout):
     if kind == "output_json":
         try:
             actual = json.loads(answer)
+        except json.JSONDecodeError as exc:
+            return {"type": kind, "passed": False, "expected": value["equals"],
+                    "reason": f"Invalid JSON at line {exc.lineno}, column {exc.colno} · {exc.msg}"}
         except ValueError:
-            return {"type": kind, "passed": False, "expected": value["equals"]}
-        return {"type": kind, "passed": json.dumps(actual, sort_keys=True) == json.dumps(value["equals"], sort_keys=True),
-                "expected": value["equals"]}
+            return {"type": kind, "passed": False, "expected": value["equals"], "reason": "Invalid JSON value"}
+        passed = json.dumps(actual, sort_keys=True) == json.dumps(value["equals"], sort_keys=True)
+        result = {"type": kind, "passed": passed, "expected": value["equals"]}
+        if not passed:
+            result["actual"] = actual
+        return result
 
     file = value["path"] if kind == "json_file" else value
     path = (workspace / file).resolve()
@@ -301,6 +311,56 @@ def terminal_event(trace, backend, required_server=None):
     if required_server and server_status != "connected":
         raise ValueError(f"MCP server {required_server} reported {server_status} at startup")
     return last
+
+
+def observed_tool_calls(trace, backend, server):
+    """Read distinct MCP requests to this server from a completed local CLI trace."""
+    calls = {}
+    complete = False
+    prefix = f"mcp__{server}__"
+    with trace.open(encoding="utf-8") as lines:
+        for line in lines:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                return None
+            if not isinstance(event, dict):
+                return None
+            kind = event.get("type")
+            if backend == "codex":
+                if kind in ("item.started", "item.completed"):
+                    item = event.get("item")
+                    if not isinstance(item, dict):
+                        return None
+                    if item.get("type") != "mcp_tool_call":
+                        continue
+                    if not isinstance(item.get("server"), str):
+                        return None
+                    if item["server"] != server:
+                        continue
+                    if not isinstance(item.get("id"), str) or not isinstance(item.get("tool"), str):
+                        return None
+                    calls[item["id"]] = item["tool"]
+                if kind in ("turn.completed", "turn.failed"):
+                    complete = kind == "turn.completed"
+            elif backend == "claude":
+                if kind == "assistant":
+                    message = event.get("message")
+                    content = message.get("content") if isinstance(message, dict) else None
+                    if not isinstance(content, list):
+                        return None
+                    for block in content:
+                        if not isinstance(block, dict):
+                            return None
+                        if block.get("type") == "tool_use":
+                            name = block.get("name")
+                            if not isinstance(name, str) or not isinstance(block.get("id"), str):
+                                return None
+                            if name.startswith(prefix):
+                                calls[block["id"]] = name[len(prefix):]
+                if kind == "result":
+                    complete = event.get("subtype") == "success" and not event.get("is_error")
+    return list(calls.values()) if complete else None
 
 
 def private_open(path, flags):
@@ -454,6 +514,8 @@ def run_trial(suite, case, attempt, arm, runtime, out):
             else:
                 answer, result["usage"] = run_local_agent(runtime, target, trial, workspace, logs,
                                                           case.prompt, suite.timeout)
+                if target and target.kind == "tool":
+                    result["tool_calls"] = observed_tool_calls(logs / "trace.jsonl", runtime.backend, target.name)
             verifier_env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(trial / "home")}
             grades = [
                 grade(check, index, workspace, answer, logs, verifier_env, suite.timeout)
@@ -486,33 +548,55 @@ def arm_scores(trials):
     return scores
 
 
-def print_summary(rows, total):
-    width = max(len("CASE"), *(len(case) for case in rows), len("OVERALL"))
-    print(f"{'CASE':{width}}  {'WITH':>10}  {'WITHOUT':>10}  {'DELTA (pp)':>10}")
-    for case, scores in [*rows.items(), ("OVERALL", total)]:
-        cells = []
-        for arm in ("with", "without"):
-            score = scores[arm]
-            cells.append(f"{score['passed']}/{score['total']}" if score["rate"] is not None else "error")
-        delta = scores["delta"]
-        delta_cell = "—" if delta is None else f"{delta * 100:+.1f}"
-        print(f"{case:{width}}  {cells[0]:>10}  {cells[1]:>10}  {delta_cell:>10}")
-
-
 def comparison(target, model, cases, trials):
-    rows = {case.id: arm_scores([trial for trial in trials if trial["case"] == case.id]) for case in cases}
-    return {"target": target, "model": model, "cases": rows, "overall": arm_scores(trials), "trials": trials}
+    rows = {}
+    totals = Counter()
+    for case in cases:
+        selected = [trial for trial in trials if trial["case"] == case.id]
+        row = arm_scores(selected)
+        row["expect_trigger"] = case.expect_trigger
+        row["checks"] = []
+        for index, spec in enumerate(case.checks):
+            check = {"rule": spec}
+            for arm in ("without", "with"):
+                grades = [trial["checks"][index]["passed"] for trial in selected
+                          if trial["arm"] == arm and trial["status"] != "error" and len(trial.get("checks", [])) > index]
+                check[arm] = {"passed": sum(grades), "graded": len(grades)}
+            row["checks"].append(check)
+        row["triggers"] = trigger_summary(selected, case.expect_trigger)
+        totals.update(row["triggers"])
+        rows[case.id] = row
+    return {"target": target, "model": model, "cases": rows, "overall": arm_scores(trials), "trials": trials,
+            "triggers": dict(totals)}
 
 
-def finish_run(out, summary, min_with=None, min_delta=None):
+def finish_run(out, summary, min_with=None, min_delta=None, require_trigger_match=False):
     for backend, run in summary["backends"].items():
         print(f"\n{backend.upper()}")
-        print_summary(run["cases"], run["overall"])
-    summary["thresholds"] = {"min_with": min_with, "min_delta": min_delta}
+        total = run["overall"]
+        for arm, label in (("without", "Baseline"), ("with", "Enabled")):
+            score = total[arm]
+            print(f"  {label}: {score['passed']}/{score['total']} trials passed all checks ({score['errors']} errors)")
+        for case, row in run["cases"].items():
+            print(f"  {case} · {impact(row)}")
+            for check in row["checks"]:
+                base = check_score(row, "without", check["without"])
+                enabled = check_score(row, "with", check["with"])
+                print(f"    {check_name(check['rule'])} | baseline {base} | enabled {enabled}")
+            for miss in missed_gates(row, min_with, min_delta, require_trigger_match):
+                print(f"    Gate failed · {miss}")
+        stats = run["triggers"]
+        if stats["observed"]:
+            print(f"  Target calls: {stats['calls']} across {stats['triggered']}/{stats['observed']} observed enabled trials.")
+        if stats["tp"] + stats["tn"] + stats["fp"] + stats["fn"]:
+            print(f"  Trigger decisions: TP {stats['tp']}, FP {stats['fp']}, FN {stats['fn']}, TN {stats['tn']}.")
+        if stats["unknown"]:
+            print(f"  Target use unmeasured in {stats['unknown']} enabled trial(s).")
+    summary["thresholds"] = {"min_with": min_with, "min_delta": min_delta, "require_trigger_match": require_trigger_match}
     write_json(out / "summary.json", summary)
-    write_reports(out, summary, min_with, min_delta)
+    write_reports(out, summary, min_with, min_delta, require_trigger_match)
     print(f"\nReport: {out / 'report.html'}\nResults: {out / 'summary.json'}")
-    return gate_exit_code(summary, min_with, min_delta)
+    return gate_exit_code(summary, min_with, min_delta, require_trigger_match)
 
 
 def result_directory(destination, source_paths):
@@ -575,6 +659,8 @@ def main():
                         help="Fail if any enabled-arm pass rate falls below this fraction")
     parser.add_argument("--min-delta", type=float,
                         help="Minimum enabled minus baseline pass rate for every case, from -1 to 1")
+    parser.add_argument("--require-trigger-match", action="store_true",
+                        help="Fail if any labeled enabled trial calls the target unexpectedly or misses it")
     args = parser.parse_args()
 
     try:
@@ -589,6 +675,11 @@ def main():
             raise ValueError("Unknown --case ID")
         groups = {"both": tuple(BACKENDS), "all": ALL_BACKENDS}
         backends = groups.get(args.backend, (args.backend,))
+        if args.require_trigger_match:
+            if not any(case.expect_trigger is not None for case in cases):
+                raise ValueError("--require-trigger-match needs a selected case with expect_trigger")
+            if any(b not in BACKENDS or b not in suite.targets or suite.targets[b].kind != "tool" for b in backends):
+                raise ValueError("--require-trigger-match needs local MCP tool traces on every selected backend")
         if args.model and len(backends) > 1:
             raise ValueError("Use suite.models to pin a separate model for each backend")
         for backend in backends:
@@ -609,7 +700,10 @@ def main():
                 target = suite.targets[backend]
                 print(f"  {backend}: {target.name} ({target.kind})")
             for case in cases:
-                print(f"  {case.id}: {', '.join(next(iter(check)) for check in case.checks)}")
+                expectation = ""
+                if case.expect_trigger is not None:
+                    expectation = " · call expected" if case.expect_trigger else " · skip expected"
+                print(f"  {case.id}: {'; '.join(check_name(check) for check in case.checks)}{expectation}")
             count = len(backends) * len(cases) * runs * 2
             print(f"Planned agent trials: {count} ({len(backends)} backend(s) × {len(cases)} case(s) "
                   f"× {runs} repetition(s) × 2 arms).")
@@ -637,7 +731,8 @@ def main():
                     trials.append(run_trial(suite, case, attempt, arm, runtime, out))
         comparisons[runtime.backend] = comparison(suite.targets[runtime.backend].name, runtime.model, cases, trials)
     return finish_run(out, {"runs_per_arm": runs, "mode": "live", "backends": comparisons,
-                            "prompts": {case.id: case.prompt for case in cases}}, args.min_with, args.min_delta)
+                            "prompts": {case.id: case.prompt for case in cases}}, args.min_with, args.min_delta,
+                      args.require_trigger_match)
 
 
 if __name__ == "__main__":

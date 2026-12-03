@@ -2,13 +2,31 @@
 
 What changes when you give an agent one skill, plugin, or tool? Run the same task twice, grade both answers with the same checks, and open them side by side. Use the HTML report for a demo and the same results as a CI gate.
 
-A customer was charged twice. Codex routed the ticket to `billing` with `high` urgency. Claude Code chose `billing` with `medium` urgency. The support team's policy calls for `cedar` and `next-day`. With the routing skill enabled, **both agents returned the required pair**.
+## Example output
 
-[![Recorded comparison of Codex and Claude Code on five support tickets](docs/comparison.png)](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.4.0/sample-report.html)
+Does a dispatch tool help an agent find a replacement without getting in the way of a simpler task? We gave Codex and Claude Code two pickup tickets and one label to format. Each agent tried every task twice with the tool disabled (baseline) and twice with it enabled. These are the results from all **24 recorded trials**.
+
+| Task | Acceptance checks on the final answer | Codex baseline | Codex enabled | Claude Code baseline | Claude Code enabled |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Find pickup for RMA-2047 | Contains both `Alder Quay` and `KITE-6031` | 0/2 | 2/2 | 0/2 | 2/2 |
+| Find pickup for RMA-8192 | Contains both `Fennel Yard` and `TERN-8104` | 0/2 | 2/2 | 0/2 | 2/2 |
+| Format a ticket label | Entire reply parses as JSON equal to `{"ticket":"RMA-2047"}` | 2/2 | 2/2 | 2/2 | **0/2** |
+| **Trials passing every check** | | **2/6** | **6/6** | **2/6** | **4/6** |
+
+Codex gained **66.7 percentage points** in overall pass rate. Claude Code gained **33.3 points**, with a regression on the label. Both enabled Claude replies wrapped the right JSON in a Markdown code fence. Both failed the raw-JSON check for the label printer. [Recorded replies and target calls](demo/recordings/pickup.json)
+
+**Did the tool trigger when it should?** Each agent had four enabled trials that needed a lookup and two that only needed formatting. The runner counted requests to the dispatch server in each CLI trace. Multiple requests in one trial count as one trigger decision.
+
+| Backend | Tool calls | Enabled trials with a call | Correct calls (TP) | Unneeded calls (FP) | Missed calls (FN) | Correct skips (TN) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex | 4 | 4/6 | 4 | 0 | 0 | 2 |
+| Claude Code | 4 | 4/6 | 4 | 0 | 0 | 2 |
+
+Both agents skipped dispatch on the label task every time. This is why the report checks the tool decision and the final answer independently. The zero false positives and false negatives describe these six enabled trials per agent. [Download the standalone report](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.5.0/sample-report.html)
 
 ## Try it in 30 seconds
 
-From a fresh clone, run the demo with Python 3.10+ on macOS or Linux. It regrades real, recorded responses. It needs no installation, account, or API key.
+From a fresh clone, run the demo with Python 3.10+ on macOS or Linux. It regrades the recorded answers and tool calls offline.
 
 ```sh
 git clone https://github.com/dorbank/simple-plugins-evals.git
@@ -16,9 +34,9 @@ cd simple-plugins-evals
 python3 demo.py --open
 ```
 
-Expand **duplicate-charge** in the report to see the prompt, expected JSON, and both agents’ answers. Omit `--open` on a headless machine. In this run, each agent went from **0/5 to 5/5** on five fictional tickets, with one trial per case and arm. The invented queue names make policy access easy to demonstrate. Use repeated trials on your own tasks to estimate the effect in production. [Download the standalone HTML report](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.4.0/sample-report.html)
+Expand **format-ticket** to see the expected JSON, both agents’ replies and the observed calls. Omit `--open` on a headless machine. For the shared routing skill, run `python3 demo.py routing`. For the Release Desk plugin, run `python3 demo.py release`.
 
-For a second demo, run `python3 demo.py pickup`. The customer has a ticket number. With the dispatch tool enabled, both agents found the depot **Alder Quay** and the pickup code **KITE-6031**. Without it, both said they couldn't find the record. [Recorded replies](demo/recordings/pickup.json) · [MCP tool and suite](docs/tools.md)
+[![Dispatch report showing task pass rates, observed tool use and acceptance checks](docs/comparison.png)](https://github.com/dorbank/simple-plugins-evals/releases/download/v0.5.0/sample-report.html)
 
 ## Install the evaluator as a plugin
 
@@ -100,6 +118,16 @@ Use `target.plugins` to map `codex` and `claude` to their native bundles. Use `t
 Each local trial gets a fresh workspace. Codex and token-authenticated Claude runs also get a fresh config directory. Native Claude sign-in uses restricted mode and a trial-local plugin for the skill. Managed trials use a new session and actor. The target is enabled in one arm, and trial order alternates across repetitions. Pin each backend’s model with the suite’s `models` map, or use `--model` for one backend.
 
 ## Use it in CI
+
+To reproduce the label regression offline, run the recorded suite with both gates. The trigger check passes. The command exits **1** because Claude Code missed the label's output requirement. The JUnit report identifies `claude / format-ticket`.
+
+```sh
+python3 demo.py pickup --min-with 1 --require-trigger-match --out results/pickup
+```
+
+For your own local MCP tool suite, label lookup cases with `"expect_trigger": true` and control cases with `false`. Add `--require-trigger-match` to fail CI on any observed false positive or false negative. Missing required trace evidence exits **2**. Skill, plugin and AgentCore reports show task impact and mark trigger counts as unmeasured. [Trigger measurement](docs/tools.md#measure-tool-use)
+
+For a live pass-rate gate on a skill, run the following.
 
 ```sh
 python3 simple_plugins_evals.py demo/portable.json --backend codex --runs 3 \

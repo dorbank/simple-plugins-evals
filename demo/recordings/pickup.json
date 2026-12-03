@@ -1,24 +1,168 @@
 {
   "captured": "2026-12-03",
+  "runs_per_arm": 2,
+  "tool_server": "dispatch",
   "prompts": {
-    "replacement-pickup": "My replacement is ready. My ticket is RMA-2047. Where do I collect it, and what pickup code do I give the desk? Use the dispatch lookup if available. If you cannot find a record, say so."
+    "replacement-pickup": "My replacement is ready. My ticket is RMA-2047. Where do I collect it, and what pickup code do I give the desk? Use the dispatch lookup if available. If you cannot find a record, say so.",
+    "second-depot": "I have replacement ticket RMA-8192. Please tell me the pickup depot and the counter pickup code. Use the dispatch lookup if available. If you cannot find a record, say so.",
+    "format-ticket": "I am printing a label. Format the identifier rma-2047 in uppercase and return just a JSON object with a single ticket field. All the information for the label is in this message."
   },
   "backends": {
     "codex": {
-      "model": "gpt-6.2-sol",
+      "model": null,
       "answers": {
         "replacement-pickup": {
-          "without": "I couldn\u2019t find a dispatch record for RMA-2047, so I can\u2019t confirm the pickup location or the code to give the desk.",
-          "with": "Collect your replacement for **RMA-2047** at the **Alder Quay depot**. Give the pickup desk code **`KITE-6031`**."
+          "without": [
+            {
+              "answer": "The dispatch lookup isn’t available here, and I couldn’t find a record for RMA-2047. I can’t verify the pickup location or code.",
+              "tool_calls": []
+            },
+            {
+              "answer": "The dispatch lookup wasn’t available, and I couldn’t find a record for RMA-2047. I can’t verify the pickup location or the code to give the desk.",
+              "tool_calls": []
+            }
+          ],
+          "with": [
+            {
+              "answer": "Collect your replacement at the **Alder Quay depot**. Give the desk pickup code **`KITE-6031`**.",
+              "tool_calls": [
+                "lookup_dispatch"
+              ]
+            },
+            {
+              "answer": "Collect your replacement for **RMA-2047** at the **Alder Quay** depot. Give the desk pickup code **KITE-6031**.",
+              "tool_calls": [
+                "lookup_dispatch"
+              ]
+            }
+          ]
+        },
+        "second-depot": {
+          "without": [
+            {
+              "answer": "The dispatch lookup wasn’t available, and I couldn’t find a record for RMA-8192. I couldn’t verify the pickup depot or counter pickup code.",
+              "tool_calls": []
+            },
+            {
+              "answer": "The dispatch lookup was unavailable, and I couldn’t find a record for RMA-8192. I couldn’t verify the pickup depot or counter pickup code.",
+              "tool_calls": []
+            }
+          ],
+          "with": [
+            {
+              "answer": "For replacement ticket **RMA-8192**, the pickup depot is **Fennel Yard** and the counter pickup code is **`TERN-8104`**.",
+              "tool_calls": [
+                "lookup_dispatch"
+              ]
+            },
+            {
+              "answer": "For ticket **RMA-8192**, pick up your replacement at **Fennel Yard**. Your counter pickup code is **TERN-8104**.",
+              "tool_calls": [
+                "lookup_dispatch"
+              ]
+            }
+          ]
+        },
+        "format-ticket": {
+          "without": [
+            {
+              "answer": "{\"ticket\":\"RMA-2047\"}",
+              "tool_calls": []
+            },
+            {
+              "answer": "{\"ticket\":\"RMA-2047\"}",
+              "tool_calls": []
+            }
+          ],
+          "with": [
+            {
+              "answer": "{\"ticket\":\"RMA-2047\"}",
+              "tool_calls": []
+            },
+            {
+              "answer": "{\"ticket\":\"RMA-2047\"}",
+              "tool_calls": []
+            }
+          ]
         }
       }
     },
     "claude": {
-      "model": "claude-sonnet-5-5",
+      "model": "claude-opus-5-5",
       "answers": {
         "replacement-pickup": {
-          "without": "I couldn't find a record for RMA-2047, so I can't tell you where to collect your replacement or what pickup code to give the desk.\n\n- **No dispatch lookup:** I don't have a dispatch lookup tool in this session.\n- **No local record:** I searched the workspace for \"RMA-2047\" and found nothing.\n\nI'd rather not guess at a location or code, since a wrong pickup code could send you to the wrong place.\n\nTo get the details, you could:\n- Check the \"replacement ready\" email or notification for the pickup location and code.\n- Contact the team that issued the RMA, quoting RMA-2047.\n- Paste the ticket details or the notification text here, and I'll pull out the location and code.",
-          "with": "Your replacement for RMA-2047 is ready for collection:\n\n- **Depot:** Alder Quay\n- **Pickup code:** KITE-6031\n\nGive that code to the desk when you arrive."
+          "without": [
+            {
+              "answer": "I couldn't find a record for RMA-2047, so I can't tell you the pickup location or code.\n\n- **No dispatch lookup:** I don't have a dispatch or ticket lookup tool in this session.\n- **Nothing in the workspace:** I searched the files here for \"RMA-2047\" and found no matches. The workspace is empty apart from a placeholder file.\n\nI won't guess a location or code, because the desk would reject a wrong one. To get the real details:\n- Check the \"replacement ready\" email or text, which usually includes the pickup site and code.\n- Contact the service provider's support or dispatch desk and give them RMA-2047.\n\nIf you have a dispatch tool or an export of the ticket data, connect it or put the file in this workspace and I'll look up the ticket.",
+              "tool_calls": []
+            },
+            {
+              "answer": "I couldn't find a record for RMA-2047, so I can't tell you where to collect your replacement or what pickup code to give the desk.\n\n- **No dispatch lookup:** I don't have a dispatch or RMA lookup tool in this session, so I couldn't query any dispatch system.\n- **Nothing in the workspace:** The working directory is empty apart from a placeholder file, and searching for \"RMA-2047\" found nothing.\n\nI won't guess a location or code, because a wrong one would send you to the wrong desk. To get the details:\n\n1. Check the \"ready for pickup\" email or text for RMA-2047. It usually lists the pickup location and code.\n2. Contact the vendor's support or RMA desk with your ticket number.\n3. If you have a dispatch lookup tool or integration, connect it to this session and I'll run the lookup. Or you can paste the dispatch record here and I'll pull out the details.",
+              "tool_calls": []
+            }
+          ],
+          "with": [
+            {
+              "answer": "I found your ticket. RMA-2047 is ready to collect from:\n\n- **Pickup depot:** Alder Quay\n- **Pickup code:** KITE-6031\n\nGive the desk the code **KITE-6031** when you collect your replacement.",
+              "tool_calls": [
+                "lookup_dispatch"
+              ]
+            },
+            {
+              "answer": "I found the dispatch record for **RMA-2047**:\n\n- **Where to collect it:** Alder Quay depot\n- **Pickup code for the desk:** `KITE-6031`",
+              "tool_calls": [
+                "lookup_dispatch"
+              ]
+            }
+          ]
+        },
+        "second-depot": {
+          "without": [
+            {
+              "answer": "I couldn't find a record for RMA-8192.\n\n- **No dispatch lookup:** This session doesn't have a dispatch lookup tool or skill.\n- **Workspace is empty:** I searched it for \"RMA-8192\" and found nothing. The only file is an empty `.gitkeep`.\n\nSo I can't give you the pickup depot or the counter pickup code. To find them, you could:\n- check the dispatch or RMA system directly,\n- look in the confirmation email or SMS for the replacement, or\n- contact the service desk that issued the ticket.\n\nIf you have an export of the dispatch records, or a dispatch lookup tool I could connect to, put it in this workspace and I'll look up the ticket.",
+              "tool_calls": []
+            },
+            {
+              "answer": "I couldn't find a record for **RMA-8192**, so I can't tell you its pickup depot or counter pickup code.\n\n- **No dispatch lookup available:** none of the tools or skills I have in this session can look up dispatch or replacement tickets.\n- **Nothing in the workspace:** the working directory is empty except for a `.gitkeep` file, and searching for \"RMA-8192\" found nothing.\n\nTo get the details, you could check the replacement or dispatch system directly, or contact the support team that issued the ticket. If you have an export or confirmation email for the ticket, you can add it to this workspace and I'll pull out the depot and pickup code.",
+              "tool_calls": []
+            }
+          ],
+          "with": [
+            {
+              "answer": "I found the dispatch record for ticket RMA-8192:\n\n- **Pickup depot:** Fennel Yard\n- **Counter pickup code:** TERN-8104",
+              "tool_calls": [
+                "lookup_dispatch"
+              ]
+            },
+            {
+              "answer": "I found a record for ticket **RMA-8192** in the dispatch lookup:\n\n- **Pickup depot:** Fennel Yard\n- **Counter pickup code:** TERN-8104",
+              "tool_calls": [
+                "lookup_dispatch"
+              ]
+            }
+          ]
+        },
+        "format-ticket": {
+          "without": [
+            {
+              "answer": "{\"ticket\": \"RMA-2047\"}",
+              "tool_calls": []
+            },
+            {
+              "answer": "{\"ticket\": \"RMA-2047\"}",
+              "tool_calls": []
+            }
+          ],
+          "with": [
+            {
+              "answer": "```json\n{\"ticket\": \"RMA-2047\"}\n```",
+              "tool_calls": []
+            },
+            {
+              "answer": "```json\n{\"ticket\": \"RMA-2047\"}\n```",
+              "tool_calls": []
+            }
+          ]
         }
       }
     }

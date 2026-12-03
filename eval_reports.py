@@ -6,6 +6,7 @@ from html import escape
 import json
 from pathlib import Path
 import re
+import shlex
 from xml.etree import ElementTree as ET
 
 
@@ -42,10 +43,106 @@ def _arm_score(score):
     return f'{score["passed"]}/{score["total"]}'
 
 
-def _missed_gates(scores, min_with, min_delta):
+def check_name(rule):
+    kind, value = next(iter(rule.items()))
+    if kind == "output_contains":
+        return f'Answer contains “{value}”'
+    if kind == "file_exists":
+        return f"File exists · {value}"
+    if kind == "command":
+        return "Exit 0 · " + shlex.join(value)
+    expected = json.dumps(value["equals"], ensure_ascii=False, sort_keys=True)
+    subject = "Reply JSON" if kind == "output_json" else value["path"]
+    return f"{subject} equals {expected}"
+
+
+def impact(row):
+    if row["delta"] is None:
+        return "Incomplete comparison"
+    if row["delta"] > 0:
+        return "Improved " + _delta(row["delta"])
+    if row["delta"] < 0:
+        return "Regressed " + _delta(row["delta"])
+    if row["with"]["rate"] == 1:
+        return "Passed both arms"
+    if row["with"]["rate"] == 0:
+        return "Failed both arms"
+    return "Same pass rate"
+
+
+def trigger_summary(trials, expected):
+    counts = dict(calls=0, triggered=0, observed=0, unknown=0, tp=0, fp=0, fn=0, tn=0)
+    for trial in trials:
+        if trial["arm"] != "with":
+            continue
+        calls = trial.get("tool_calls")
+        if calls is None or trial["status"] == "error":
+            counts["unknown"] += 1
+            continue
+        counts["observed"] += 1
+        counts["calls"] += len(calls)
+        counts["triggered"] += bool(calls)
+        if expected is not None:
+            decision = ("tp" if calls else "fn") if expected else ("fp" if calls else "tn")
+            counts[decision] += 1
+    return counts
+
+
+def _trigger_note(row):
+    stats = row.get("triggers", {})
+    expected = row.get("expect_trigger")
+    if not stats.get("observed"):
+        return "Tool use unmeasured"
+    count = stats["calls"]
+    note = f'{_plural(count, "call")} · triggered in {stats["triggered"]}/{stats["observed"]} observed trials'
+    if expected is not None:
+        note += " · " + ("call expected" if expected else "skip expected")
+    if stats["unknown"]:
+        note += f' · {stats["unknown"]} unmeasured'
+    return note
+
+
+def _trigger_table(summary):
+    rows = []
+    if not any(run.get("triggers", {}).get("observed") or any(
+        row.get("expect_trigger") is not None for row in run["cases"].values()
+    ) for run in summary["backends"].values()):
+        return rows
+    for backend, run in summary["backends"].items():
+        stats = run.get("triggers") or trigger_summary(run["trials"], None)
+        positive = stats["tp"] + stats["fn"]
+        negative = stats["fp"] + stats["tn"]
+        rows.append([_name(backend), str(stats["calls"]) if stats["observed"] else "—",
+                     f'{stats["triggered"]}/{stats["observed"]}' if stats["observed"] else "—",
+                     str(stats["tp"]) if positive else "—", str(stats["fp"]) if negative else "—",
+                     str(stats["fn"]) if positive else "—", str(stats["tn"]) if negative else "—",
+                     str(stats["unknown"])])
+    return rows
+
+
+TRIGGER_HEADERS = ["Backend", "Tool calls", "Trials with a call", "Correct calls (TP)", "Unneeded calls (FP)",
+                   "Missed calls (FN)", "Correct skips (TN)", "Unmeasured trials"]
+TRIGGER_NOTE = ("Enabled trials only. One or more calls to the target server count as one trigger. "
+                "Each labeled trial expects a call or a skip. A dash means there were no observed trials for that count.")
+
+
+def check_score(row, arm, grade):
+    graded = grade["graded"]
+    total = row[arm]["total"]
+    text = f'{grade["passed"]}/{graded} passed' if graded else "Ungraded"
+    if graded and graded < total:
+        text += f" · {total - graded} ungraded"
+    return text
+
+
+def missed_gates(scores, min_with, min_delta, require_trigger_match=False):
     if scores["delta"] is None:
         return []
     missed = []
+    if require_trigger_match and scores.get("expect_trigger") is not None:
+        stats = scores["triggers"]
+        if stats["fp"] or stats["fn"]:
+            missed.append(f'Target use missed the expectation · {stats["fp"]} false positives, {stats["fn"]} false negatives')
     # Counts keep an exact boundary such as 7/10 - 6/10 = 0.1 from rounding down.
     enabled = Fraction(scores["with"]["passed"], scores["with"]["total"])
     baseline = Fraction(scores["without"]["passed"], scores["without"]["total"])
@@ -56,23 +153,30 @@ def _missed_gates(scores, min_with, min_delta):
     return missed
 
 
-def gate_exit_code(summary, min_with=None, min_delta=None):
+def _incomplete(row, require_trigger_match):
+    return row["delta"] is None or (require_trigger_match and row.get("expect_trigger") is not None
+                                    and row["triggers"]["unknown"] > 0)
+
+
+def gate_exit_code(summary, min_with=None, min_delta=None, require_trigger_match=False):
     """Return 2 for an incomplete comparison, 1 for a gate miss, or 0."""
     scores = [scores for run in summary["backends"].values() for scores in run["cases"].values()]
-    if any(row["delta"] is None for row in scores):
+    if any(_incomplete(row, require_trigger_match) for row in scores):
         return 2
-    return int(any(_missed_gates(row, min_with, min_delta) for row in scores))
+    return int(any(missed_gates(row, min_with, min_delta, require_trigger_match) for row in scores))
 
 
-def _gate_text(summary, min_with, min_delta):
-    status = gate_exit_code(summary, min_with, min_delta)
+def _gate_text(summary, min_with, min_delta, require_trigger_match):
+    status = gate_exit_code(summary, min_with, min_delta, require_trigger_match)
     if status == 2:
-        return "Run error", "A runtime error prevented a complete comparison."
+        return "Run error", "A trial or required trigger observation was incomplete."
     thresholds = []
     if min_with is not None:
         thresholds.append(f"enabled pass rate ≥ {_percent(min_with)}")
     if min_delta is not None:
         thresholds.append(f"change ≥ {_delta(min_delta)}")
+    if require_trigger_match:
+        thresholds.append("observed tool use matching every labeled enabled trial")
     if not thresholds:
         return None, None
     rule = "Each case requires " + " and ".join(thresholds) + "."
@@ -99,7 +203,18 @@ def _title(summary):
 
 
 def _cases(summary):
-    return list(dict.fromkeys(case for run in summary["backends"].values() for case in run["cases"]))
+    runs = summary["backends"].values()
+    cases = dict.fromkeys(case for run in runs for case in run["cases"])
+
+    def priority(case):
+        rows = [run["cases"][case] for run in runs if case in run["cases"]]
+        if any(row["delta"] is None for row in rows):
+            return 0
+        if any(row["delta"] < 0 or row.get("triggers", {}).get("fp") or row.get("triggers", {}).get("fn") for row in rows):
+            return 1
+        return 2
+
+    return sorted(cases, key=priority)
 
 
 def _sample_note(summary):
@@ -114,10 +229,10 @@ def _md(value):
     return re.sub(r"([\\`*_{}\[\]()|~!])", r"\\\1", escape(str(value)).replace("\n", " "))
 
 
-def _markdown(summary, min_with, min_delta):
+def _markdown(summary, min_with, min_delta, require_trigger_match):
     mode, source = _provenance(summary)
     lines = [f"# {_md(_title(summary))}", "", f"**{mode}** · {source}. {_sample_note(summary)}", ""]
-    gate, note = _gate_text(summary, min_with, min_delta)
+    gate, note = _gate_text(summary, min_with, min_delta, require_trigger_match)
     if gate:
         lines.extend([f"**{gate}** · {note}", ""])
     lines.extend(["| Backend | Baseline passes | Enabled passes | Change |",
@@ -126,16 +241,31 @@ def _markdown(summary, min_with, min_delta):
         row = run["overall"]
         lines.append(f'| {_md(_name(backend))} | {_arm_score(row["without"])} | '
                      f'{_arm_score(row["with"])} | {_delta(row["delta"])} |')
-    lines.extend(["", "### Case results", "", "| Case | Backend | Baseline passes | Enabled passes | Change |",
-                  "| --- | --- | ---: | ---: | ---: |"])
+    rows = _trigger_table(summary)
+    lines.extend(["", "### Tool use", ""])
+    if rows:
+        lines.extend([TRIGGER_NOTE, "", "| " + " | ".join(TRIGGER_HEADERS) + " |",
+                      "|" + " --- |" * len(TRIGGER_HEADERS)])
+        lines.extend("| " + " | ".join(_md(cell) for cell in row) + " |" for row in rows)
+    else:
+        lines.append("Tool use was not measured in this run.")
+    lines.extend(["", "### Case results", "", "| Case | Backend | Task impact | Target use |",
+                  "| --- | --- | --- | --- |"])
     for backend, run in summary["backends"].items():
         for case, row in run["cases"].items():
-            lines.append(f'| {_md(case)} | {_md(_name(backend))} | {_arm_score(row["without"])} | '
-                         f'{_arm_score(row["with"])} | {_delta(row["delta"])} |')
+            verdict = " · ".join([impact(row), *missed_gates(row, min_with, min_delta, require_trigger_match)])
+            lines.append(f'| {_md(case)} | {_md(_name(backend))} | {_md(verdict)} | {_trigger_note(row)} |')
+    lines.extend(["", "### Acceptance checks", "", "| Case | Backend | Test | Baseline | Enabled |",
+                  "| --- | --- | --- | --- | --- |"])
+    for backend, run in summary["backends"].items():
+        for case, row in run["cases"].items():
+            for check in row.get("checks", []):
+                lines.append(f'| {_md(case)} | {_md(_name(backend))} | {_md(check_name(check["rule"]))} | '
+                             f'{check_score(row, "without", check["without"])} | {check_score(row, "with", check["with"])} |')
     return "\n".join(lines) + "\n"
 
 
-def _junit(summary, min_with, min_delta):
+def _junit(summary, min_with, min_delta, require_trigger_match):
     root = ET.Element("testsuites", name="Simple Plugins Evals")
     totals = dict(tests=0, failures=0, errors=0)
     for backend, run in summary["backends"].items():
@@ -145,12 +275,12 @@ def _junit(summary, min_with, min_delta):
             trials = [trial for trial in run["trials"] if trial["case"] == name]
             case = ET.SubElement(suite, "testcase", classname=backend, name=name,
                                  time=f'{sum(trial.get("seconds", 0) for trial in trials):.2f}')
-            if scores["delta"] is None:
+            if _incomplete(scores, require_trigger_match):
                 errors = [trial.get("error", "Runtime error") for trial in trials if trial["status"] == "error"]
-                ET.SubElement(case, "error", message="Incomplete comparison").text = "\n".join(errors)
+                ET.SubElement(case, "error", message="Incomplete comparison").text = "\n".join(errors) or "Missing target call evidence"
                 counts["errors"] += 1
             else:
-                misses = _missed_gates(scores, min_with, min_delta)
+                misses = missed_gates(scores, min_with, min_delta, require_trigger_match)
                 if misses:
                     ET.SubElement(case, "failure", message="Acceptance threshold missed").text = "\n".join(misses)
                     counts["failures"] += 1
@@ -226,9 +356,20 @@ h1 { font-size: clamp(40px, 5.8vw, 70px); line-height: 1.04; letter-spacing: -.0
 .case-name { font-weight: 640; overflow-wrap: anywhere; display: flex; align-items: baseline; gap: 12px }
 .chevron { display: inline-block; flex: 0 0 auto; width: 7px; height: 7px; border: solid var(--green); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); position: relative; top: -1px }
 .case[open]>.case-head .chevron { transform: rotate(45deg); top: -3px }
-.score { font: 13px/1.5 var(--mono); white-space: nowrap }
-.score b { color: var(--green) }
-.arrow { color: var(--muted); padding: 0 6px }
+.score { font-size: 14px; overflow-wrap: anywhere }
+.score strong { display: block }
+.improved { color: var(--green) }
+.regressed { color: #983b21 }
+.score small, .criterion { display: block; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.5 }
+.criterion { margin-top: 3px }
+.table-scroll { overflow-x: auto }
+table { width: 100%; border-collapse: collapse; font-size: 13px }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line) }
+th { color: var(--muted); font-size: 12px; vertical-align: bottom }
+.trace-table td:not(:first-child) { font-family: var(--mono) }
+.trace-table { min-width: 655px }
+.section-note { color: var(--muted); font-size: 13px; margin: 5px 0 9px }
+.checks-table td:first-child { overflow-wrap: anywhere }
 .mobile-name { display: none }
 .evidence { padding: 5px 14px 16px; border-left: 2px solid #a1bbaa; margin: 12px 14px }
 .prompt { font-size: 14px; color: var(--ink); max-width: 80ch; padding-bottom: 6px; overflow-wrap: anywhere }
@@ -248,7 +389,7 @@ footer { padding: 18px 0 40px; font-size: 13px; color: var(--muted) }
   .overview { padding: 15px 17px 0 } .lane { grid-template-columns: 1fr auto; gap: 10px 15px; padding: 13px 0 18px }
   .bars { grid-row: 2; grid-column: 1/-1 } .lift { grid-column: 2; grid-row: 1 } .lift strong { font-size: 27px }
   .matrix-header { display: none } .case-head { grid-template-columns: repeat(var(--backends), minmax(0,1fr)); gap: 7px }
-  .case-name { grid-column: 1/-1 } .score { white-space: normal; font-size: 12px } .arrow { padding: 0 2px }
+  .case-name { grid-column: 1/-1 } .score { font-size: 12px }
   .mobile-name { display: block; font: 11px/1.7 var(--mono); color: var(--muted) } .evidence { margin: 7px 0 }
   .gate { flex-wrap: wrap; gap: 1px 8px } .pair { grid-template-columns: 1fr }
 }
@@ -296,7 +437,7 @@ def _answer_excerpt(out, trial):
 
 
 def _check_detail(grade):
-    lines = []
+    lines = [escape(grade["reason"])] if grade.get("reason") else []
     for field in ("expected", "actual"):
         if field in grade:
             value = json.dumps(grade[field], ensure_ascii=False, sort_keys=True)
@@ -318,15 +459,19 @@ def _trial_card(out, label, trial):
         if "exit_code" in grade:
             text += f' · exit {grade["exit_code"]}'
         outcome = "Pass" if grade["passed"] else "Fail"
-        detail = _check_detail(grade) if not grade["passed"] else ""
+        detail = _check_detail(grade)
         checks.append(f'<li><span>{outcome}</span> · {text}{detail}</li>')
     checklist = '<ul class="checks">' + "".join(checks) + "</ul>" if checks else ""
+    calls = trial.get("tool_calls")
+    if calls is not None and status != "error":
+        observed = ", ".join(escape(name) for name in calls) if calls else "None"
+        checklist += f'<p class="section-note">Target tool calls · {observed}</p>'
     excerpt = trial.get("error") if status == "error" else _answer_excerpt(out, trial)
     evidence = f"<pre>{escape(excerpt)}</pre>" if excerpt else ""
     return f'<div class="trial">{head}{checklist}{evidence}</div>'
 
 
-def _case_rows(out, summary, case_names):
+def _case_rows(out, summary, case_names, min_with, min_delta, require_trigger_match):
     evidence = defaultdict(dict)
     for backend, run in summary["backends"].items():
         for trial in run["trials"]:
@@ -336,53 +481,81 @@ def _case_rows(out, summary, case_names):
     for case in case_names:
         scores = []
         pairs = []
+        rules = []
         for backend, run in summary["backends"].items():
             row = run["cases"].get(case)
             runtime = escape(_name(backend))
             cell = "—"
             if row:
-                cell = (f'{_arm_score(row["without"])}<span class="arrow">→</span>'
-                        f'<b>{_arm_score(row["with"])}</b>')
+                rules = [check_name(check["rule"]) for check in row.get("checks", [])]
+                delta = row["delta"] or 0
+                tone = "improved" if delta > 0 else "regressed" if delta < 0 else ""
+                cell = (f'<strong class="{tone}">{impact(row)}</strong><small>Baseline {_arm_score(row["without"])}'
+                        f' · Enabled {_arm_score(row["with"])}</small>')
+                if row.get("expect_trigger") is not None:
+                    cell += f'<small>{escape(_trigger_note(row))}</small>'
+                for miss in missed_gates(row, min_with, min_delta, require_trigger_match):
+                    cell += f'<small class="regressed">{escape(miss)}</small>'
             scores.append(f'<span class="score"><span class="mobile-name">{runtime}</span>{cell}</span>')
+            if row:
+                pairs.append(f'<h3 class="pair-key">{runtime} · Acceptance checks</h3>')
+                checks = [[check_name(check["rule"]), check_score(row, "without", check["without"]),
+                           check_score(row, "with", check["with"])] for check in row.get("checks", [])]
+                if checks:
+                    pairs.append(_html_table(["Test", "Baseline", "Enabled"], checks, "checks-table"))
+                pairs.append(f'<p class="section-note">{escape(_trigger_note(row))}</p>')
             for number, attempts in sorted(evidence[(backend, case)].items()):
                 cards = "".join(_trial_card(out, label, attempts[arm]) for arm, label in ARMS if arm in attempts)
                 pairs.append(f'<h3 class="pair-key">{runtime} · Trial {number}</h3><div class="pair">{cards}</div>')
         prompt = summary.get("prompts", {}).get(case)
         question = f'<p class="prompt"><strong>Task</strong>{escape(prompt)}</p>' if prompt else ""
         expanded = " open" if len(case_names) == 1 else ""
+        criteria = "".join(f'<small class="criterion">{escape(rule)}</small>' for rule in rules)
         rows.append(f'<details class="case"{expanded}><summary class="case-head"><span class="case-name">'
-                    f'<i class="chevron" aria-hidden="true"></i>{escape(case)}</span>{"".join(scores)}</summary>'
+                    f'<i class="chevron" aria-hidden="true"></i><span>{escape(case)}{criteria}</span></span>{"".join(scores)}</summary>'
                     f'<div class="evidence">{question}{"".join(pairs)}</div></details>')
     return "".join(rows)
 
 
-def _html(out, summary, min_with, min_delta):
+def _html_table(headers, rows, css):
+    columns = "".join(f'<th scope="col">{escape(cell)}</th>' for cell in headers)
+    body = "".join("<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>" for row in rows)
+    return (f'<div class="table-scroll"><table class="{css}"><thead><tr>{columns}</tr></thead>'
+            f'<tbody>{body}</tbody></table></div>')
+
+
+def _html(out, summary, min_with, min_delta, require_trigger_match):
     backends = summary["backends"]
     show_target = len({run["target"] for run in backends.values()}) > 1
     lanes = "".join(_lane(backend, run, show_target) for backend, run in backends.items())
     headings = "".join(f"<span>{escape(_name(backend))}</span>" for backend in backends)
     case_names = _cases(summary)
-    rows = _case_rows(out, summary, case_names)
-    gate, gate_note = _gate_text(summary, min_with, min_delta)
+    rows = _case_rows(out, summary, case_names, min_with, min_delta, require_trigger_match)
+    gate, gate_note = _gate_text(summary, min_with, min_delta, require_trigger_match)
     gate_html = f'<div class="gate"><strong>{gate}</strong><span>{gate_note}</span></div>' if gate else ""
     title = escape(_title(summary))
     mode, source = _provenance(summary)
+    trigger_rows = _trigger_table(summary)
+    triggers = (f'<p class="section-note">{TRIGGER_NOTE}</p>{_html_table(TRIGGER_HEADERS, trigger_rows, "trace-table")}'
+                if trigger_rows else '<p class="section-note">Tool use was not measured in this run.</p>')
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} · Simple Plugins Evals</title><style>{STYLE}</style></head>
 <body><div class="shell"><div class="mast"><span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span>Simple Plugins Evals</span><span class="pill">{mode}</span></div>
 <main><header><p class="kicker">Capability comparison</p><h1>{title}</h1>
-<p class="meta"><span>{source}</span><span>{_plural(len(case_names), "case")}</span><span>{_plural(summary["runs_per_arm"], "trial")} per arm</span></p></header>
-<section class="overview" aria-labelledby="overall"><h2 id="overall">Pass rate by backend</h2>{lanes}</section>{gate_html}
-<section aria-labelledby="cases"><div class="section-head"><h2 id="cases">Case results</h2><p class="note">Passes / trials · Baseline → Enabled</p></div>
-<div class="matrix" style="--backends:{len(backends)}"><div class="matrix-header"><span>Expand for evidence</span>{headings}</div>{rows}</div></section>
+<p class="meta"><span>{source}</span><span>{_plural(len(case_names), "case")}</span><span>{_plural(summary["runs_per_arm"], "trial")} per case and arm</span></p></header>
+<section class="overview" aria-labelledby="overall"><h2 id="overall">Trials passing every acceptance check</h2>{lanes}</section>
+<p class="section-note">Baseline runs have the target disabled. Enabled runs have it available. Change is measured in percentage points.</p>{gate_html}
+<section aria-labelledby="triggers"><div class="section-head"><h2 id="triggers">Tool use</h2></div>{triggers}</section>
+<section aria-labelledby="cases"><div class="section-head"><h2 id="cases">Case results</h2><p class="note">Expand a case for each check, tool call and reply.</p></div>
+<div class="matrix" style="--backends:{len(backends)}"><div class="matrix-header"><span>Case and acceptance checks</span>{headings}</div>{rows}</div></section>
 </main><footer>{_sample_note(summary)}</footer></div></body></html>
 """
 
 
-def write_reports(out: Path, summary: dict, min_with=None, min_delta=None):
+def write_reports(out: Path, summary: dict, min_with=None, min_delta=None, require_trigger_match=False):
     """Write HTML, GitHub-flavored Markdown and JUnit alongside the JSON summary."""
     out = out.resolve()
-    (out / "report.html").write_text(_html(out, summary, min_with, min_delta), encoding="utf-8")
-    (out / "summary.md").write_text(_markdown(summary, min_with, min_delta), encoding="utf-8")
-    (out / "junit.xml").write_text(_junit(summary, min_with, min_delta), encoding="utf-8")
+    (out / "report.html").write_text(_html(out, summary, min_with, min_delta, require_trigger_match), encoding="utf-8")
+    (out / "summary.md").write_text(_markdown(summary, min_with, min_delta, require_trigger_match), encoding="utf-8")
+    (out / "junit.xml").write_text(_junit(summary, min_with, min_delta, require_trigger_match), encoding="utf-8")

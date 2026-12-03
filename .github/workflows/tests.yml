@@ -49,9 +49,10 @@ jobs:
       - run: simple-plugins-evals demo/portable.json --backend all --check
       - name: Regrade recorded responses and check the acceptance threshold
         run: |
-          for example in routing pickup release; do
+          for example in routing release; do
             python demo.py "$example" --min-with 1 --min-delta 0 --out "results/$example"
           done
+          python demo.py pickup --require-trigger-match --out results/pickup
       - name: Add comparison to job summary
         if: ${{ !cancelled() && hashFiles('results/*/summary.md') != '' }}
         run: cat results/*/summary.md >> "$GITHUB_STEP_SUMMARY"

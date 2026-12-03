@@ -6,13 +6,21 @@
   "cases": [
     {
       "id": "replacement-pickup",
+      "expect_trigger": true,
       "prompt": "My replacement is ready. My ticket is RMA-2047. Where do I collect it, and what pickup code do I give the desk? Use the dispatch lookup if available. If you cannot find a record, say so.",
       "checks": [{"output_contains": "Alder Quay"}, {"output_contains": "KITE-6031"}]
     },
     {
       "id": "second-depot",
+      "expect_trigger": true,
       "prompt": "I have replacement ticket RMA-8192. Please tell me the pickup depot and the counter pickup code. Use the dispatch lookup if available. If you cannot find a record, say so.",
       "checks": [{"output_contains": "Fennel Yard"}, {"output_contains": "TERN-8104"}]
+    },
+    {
+      "id": "format-ticket",
+      "expect_trigger": false,
+      "prompt": "I am printing a label. Format the identifier rma-2047 in uppercase and return just a JSON object with a single ticket field. All the information for the label is in this message.",
+      "checks": [{"output_json": {"equals": {"ticket": "RMA-2047"}}}]
     }
   ]
 }

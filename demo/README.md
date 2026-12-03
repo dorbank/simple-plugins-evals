@@ -1,10 +1,8 @@
 # Demo guide
 
-**Start with a ticket.** A duplicate charge sounds like a billing issue. The fictional support policy gives it the internal queue `cedar` and urgency `next-day`. Ask the audience which information they would need to route it correctly.
+**Start with dispatch.** Run `python3 demo.py --open`. Two tickets need a depot and pickup code. The third only needs its ID formatted for a label. Show the observed calls and correct skips, then expand `format-ticket` to reveal why Claude Code's enabled answers failed the printer’s JSON check. [Recording](recordings/pickup.json) · [Tool guide](../docs/tools.md)
 
-**Reveal the answers.** Run `python3 demo.py` from the repository root. Open the report, expand `duplicate-charge`, and compare the guesses to what each agent returned with the skill. The script regrades recorded final responses against the current checks. [Recording](recordings/routing.json) · [Shared skill](skill/support-policy/SKILL.md)
-
-**Swap the skill for a tool.** Run `python3 demo.py pickup`. Reveal the two answers for ticket `RMA-2047`. The same evaluator now checks a depot and collection code held by the dispatch server. [Tool guide](../docs/tools.md)
+**Try the skill.** Run `python3 demo.py routing --open`. Expand `duplicate-charge` and compare both agents’ queue and urgency guesses with the values the support policy requires. [Recording](recordings/routing.json) · [Shared skill](skill/support-policy/SKILL.md)
 
 **Show a CI failure that mattered.** In the first Release Desk plugin trial, Claude Code chose the right audience but put the JSON inside a Markdown code block. The publisher couldn't parse it. The suite caught that failure, and a clarified output instruction made the same check pass. Run `python3 demo.py release` to regrade the final recorded pair for each CLI. [First failure and revised instructions](../docs/tools.md)
 

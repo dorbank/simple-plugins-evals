@@ -8,7 +8,19 @@ From the repo root, run one pair with an authenticated CLI.
 python3 simple_plugins_evals.py demo/tools/suite.json --backend codex --case replacement-pickup
 ```
 
-Use `--backend claude` for Claude Code or `--backend both` for a side-by-side comparison. To see how an answer was produced, inspect its `trace.jsonl` for `lookup_dispatch`. To repeat both tickets in CI, use `--runs 3 --min-with 1`. [Suite](../demo/tools/suite.json) · [Dispatch server](../demo/tools/dispatch/server.py)
+Use `--backend claude` for Claude Code or `--backend both` for a side-by-side comparison. Run `python3 demo.py pickup --open` to replay two pickup requests and a formatting-only control offline. [Suite](../demo/tools/suite.json) · [Dispatch server](../demo/tools/dispatch/server.py)
+
+## Measure tool use
+
+Set `"expect_trigger": true` on a case that needs the target server, or `false` on a control that can be answered from the prompt. The expectation stays with the grader. Each enabled trial contributes one decision. One or more target calls is a true positive when a call was expected and a false positive when a skip was expected. Zero calls is a false negative when a call was expected and a true negative when a skip was expected.
+
+The live runner counts distinct request IDs to the configured MCP server from a completed Codex or Claude Code trace. The replay stores the sequence of requested tool names for each trial. Tool discovery, other servers and baseline trials are excluded from the decision counts. A failed tool request still counts as a request. The acceptance checks grade what the agent delivered.
+
+The report gives the total calls, how many observed trials triggered, and how many trials had unavailable evidence. Unlabeled observed trials contribute to the first two metrics. Cases with missing traces and runs on hosts without supported call telemetry are unmeasured. The runner never infers a call from a correct answer.
+
+```sh
+python3 simple_plugins_evals.py demo/tools/suite.json --backend both --runs 3 --min-with 1 --require-trigger-match
+```
 
 ## Bring your own stdio server
 

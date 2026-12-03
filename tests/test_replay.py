@@ -33,6 +33,21 @@ class ReplayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             out = Path(temporary) / "report"
             with redirect_stdout(io.StringIO()):
-                self.assertEqual(demo.replay("routing", out), 0)
+                self.assertEqual(demo.replay("pickup", out), 0)
             self.assertEqual((out / "report.html").read_bytes(),
                              (demo.DEMO.parent / "docs" / "sample-report.html").read_bytes())
+
+    def test_pickup_recording_separates_correct_skips_from_broken_json(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary) / "reports"
+            with redirect_stdout(io.StringIO()):
+                code = demo.replay("pickup", out, min_with=1, min_delta=0, require_trigger_match=True)
+            self.assertEqual(code, 1)
+            xml = ElementTree.parse(out / "junit.xml")
+            failed = [(c.get("classname"), c.get("name")) for c in xml.findall(".//testcase[failure]")]
+            self.assertEqual(failed, [("claude", "format-ticket")])
+            runs = read_json(out / "summary.json")["backends"]
+            for backend, run in runs.items():
+                self.assertEqual(run["triggers"], dict(calls=4, triggered=4, observed=6, unknown=0,
+                                                       tp=4, fp=0, fn=0, tn=2))
+                self.assertEqual(run["cases"]["format-ticket"]["with"]["passed"], 2 if backend == "codex" else 0)
