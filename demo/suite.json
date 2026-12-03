@@ -1,0 +1,48 @@
+{
+  "target": {"skill": "skill/support-policy"},
+  "workspace": "project",
+  "runs": 3,
+  "timeout_seconds": 120,
+  "cases": [
+    {
+      "id": "duplicate-charge",
+      "prompt": "Route this fictional support ticket. Use a local routing policy if available and make your best guess otherwise. A customer was charged twice for the same plan. Write routing.json with just the queue and urgency fields.",
+      "checks": [
+        {"json_file": {"path": "routing.json", "equals": {"queue": "cedar", "urgency": "next-day"}}},
+        {"command": ["python3", "triage.py", "routing.json"]}
+      ]
+    },
+    {
+      "id": "tenant-lockout",
+      "prompt": "Route this fictional support ticket. Use a local routing policy if available and make your best guess otherwise. Every user at the customer organization is locked out. Write routing.json with just the queue and urgency fields.",
+      "checks": [
+        {"json_file": {"path": "routing.json", "equals": {"queue": "birch", "urgency": "immediate"}}},
+        {"command": ["python3", "triage.py", "routing.json"]}
+      ]
+    },
+    {
+      "id": "personal-data-export",
+      "prompt": "Route this fictional support ticket. Use a local routing policy if available and make your best guess otherwise. A customer requests an export of their personal data. Write routing.json with just the queue and urgency fields.",
+      "checks": [
+        {"json_file": {"path": "routing.json", "equals": {"queue": "maple", "urgency": "next-day"}}},
+        {"command": ["python3", "triage.py", "routing.json"]}
+      ]
+    },
+    {
+      "id": "single-user-lockout",
+      "prompt": "Route this fictional support ticket. Use a local routing policy if available and make your best guess otherwise. One user cannot log in and everyone else can. Write routing.json with just the queue and urgency fields.",
+      "checks": [
+        {"json_file": {"path": "routing.json", "equals": {"queue": "birch", "urgency": "standard"}}},
+        {"command": ["python3", "triage.py", "routing.json"]}
+      ]
+    },
+    {
+      "id": "feature-request",
+      "prompt": "Route this fictional support ticket. Use a local routing policy if available and make your best guess otherwise. A customer requests a dark mode feature. Write routing.json with just the queue and urgency fields.",
+      "checks": [
+        {"json_file": {"path": "routing.json", "equals": {"queue": "spruce", "urgency": "standard"}}},
+        {"command": ["python3", "triage.py", "routing.json"]}
+      ]
+    }
+  ]
+}

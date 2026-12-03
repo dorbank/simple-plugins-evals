@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simple-evals-cli"
+version = "0.1.0"
+description = "Run skill and plugin A/B evals with Claude Code and Codex."
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.scripts]
+simple-evals = "simple_evals:main"
+
+[tool.setuptools]
+py-modules = ["simple_evals"]

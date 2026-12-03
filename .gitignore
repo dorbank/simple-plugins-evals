@@ -1,0 +1,10 @@
+.eval-results/
+__pycache__/
+.DS_Store
+.venv/
+build/
+dist/
+*.egg-info/
+.env
+.env.*
+auth.json
