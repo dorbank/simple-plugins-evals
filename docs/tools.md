@@ -19,9 +19,11 @@ Use `"expect_trigger": true` when the task needs the target and `false` for a co
 | Target | Counted evidence |
 | --- | --- |
 | Local MCP server | A distinct request ID to the configured server in a completed Codex or Claude Code trace. A failed tool request still counts as a request. |
-| Local skill | A Claude `Skill` request for the installed skill or an explicit read of that trial’s installed instruction file. Codex traces identify successful direct `cat` and supported `sed` reads. |
+| Local skill | A Claude `Skill` request for the installed skill or an explicit read of that trial’s installed instruction file. Codex traces identify successful direct `cat`, supported `sed` reads, and successful reads through the nested macOS skill reader. |
 | Native plugin | An invocation or instruction read attributed to an exported skill in the installed plugin. Plugin discovery, installation and hooks are outside this metric. |
 | AgentCore | The named skill activation or an identified read of its configured instruction path. Remote MCP requests match the server identity in the stream. A plugin is evaluated through the skill published to the Harness. [Managed evidence](agentcore.md#trigger-counts) |
+
+When the evaluator runs inside a macOS Codex workspace sandbox, the child CLI can discover skills but macOS can reject a second shell sandbox before it opens a file. For standalone skill trials the runner provides the same read-only MCP tool, `eval_files.read_file`, in both arms. The enabled arm serves the selected SKILL.md at its installed path, and the baseline has an empty file set. Codex must request the file to see the instructions. The trial JSON records `skill_reader` and the trace records individual requests. This transport covers the instruction file only. Tasks that need scripts or other files also require working execution tools.
 
 Codex exposes skill instruction loads in its execution trace. Claude Code exposes invocations through its Skill tool and names plugin skills in the plugin namespace. [Codex skills](https://developers.openai.com/codex/skills/) · [Claude Code skills](https://code.claude.com/docs/en/skills)
 

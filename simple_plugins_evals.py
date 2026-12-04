@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
+import eval_skill_reader
 import simple_plugins_evals_agentcore as agentcore
 from trigger_evidence import local_skill_uses, managed_uses, plugin_skills
 from eval_reports import check_name, check_score, gate_exit_code, impact, missed_gates, trigger_summary, write_reports
@@ -407,7 +408,7 @@ def claude_profile_env():
             "HOME": str(Path.home()), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 
 
-def prepare_command(runtime, target, trial, logs, timeout):
+def prepare_command(runtime, target, trial, logs, timeout, *, skill_reader=False):
     backend = runtime.backend
     child_home = trial / "home"
     config_home = child_home / (".codex" if backend == "codex" else ".claude")
@@ -429,9 +430,16 @@ def prepare_command(runtime, target, trial, logs, timeout):
             "-c", 'shell_environment_policy.inherit="core"',
             "--output-last-message", str(logs / "answer.txt"),
         ]
+        if skill_reader:
+            reader_args = [str(Path(eval_skill_reader.__file__).resolve())]
+            if target:
+                installed = config_home / "skills" / target.name / "SKILL.md"
+                reader_args.extend((str(installed), str(target.path / "SKILL.md")))
+            tool = {"command": sys.executable, "args": reader_args}
         if tool:
             # JSON strings and string arrays are valid TOML values.
-            prefix = f"mcp_servers.{target.name}."
+            server = eval_skill_reader.SERVER if skill_reader else target.name
+            prefix = f"mcp_servers.{server}."
             for key, value in {**tool, "required": True}.items():
                 command.extend(("-c", prefix + key + "=" + json.dumps(value, ensure_ascii=False)))
     else:
@@ -498,8 +506,8 @@ def check_terminal(backend, code, terminal):
     raise ValueError(f"{BACKENDS[backend]} failed to finish (exit {code}): {detail or 'see trace.jsonl'}")
 
 
-def run_local_agent(runtime, target, trial, workspace, logs, prompt, timeout):
-    command, env = prepare_command(runtime, target, trial, logs, timeout)
+def run_local_agent(runtime, target, trial, workspace, logs, prompt, timeout, *, skill_reader=False):
+    command, env = prepare_command(runtime, target, trial, logs, timeout, skill_reader=skill_reader)
     trace = logs / "trace.jsonl"
     answer_path = logs / "answer.txt"
     code = run_command([*command, "--", prompt], workspace, env, trace,
@@ -513,7 +521,7 @@ def run_local_agent(runtime, target, trial, workspace, logs, prompt, timeout):
     return answer, terminal.get("usage")
 
 
-def skill_evidence(runtime, target, trial, logs):
+def skill_evidence(runtime, target, trial, logs, *, skill_reader=False):
     cli = runtime.backend
     if target.kind == "plugin":
         if cli == "codex":
@@ -537,7 +545,7 @@ def skill_evidence(runtime, target, trial, logs):
     else:
         files = {trial / "home" / f".{cli}" / "skills" / target.name / "SKILL.md": target.name}
         ids = {target.name}
-    return local_skill_uses(logs / "trace.jsonl", cli, files, ids)
+    return local_skill_uses(logs / "trace.jsonl", cli, files, ids, skill_reader=skill_reader)
 
 
 @contextmanager
@@ -577,12 +585,16 @@ def run_trial(suite, case, attempt, arm, runtime, out):
                     result["target_uses"] = managed_uses(logs / "trace.jsonl", skill_name=target.managed_skill,
                                                           skill_path=target.managed_path, server=server)
             else:
+                skill_reader = (runtime.backend == "codex" and suite.targets["codex"].kind == "skill"
+                                and sys.platform == "darwin" and os.getenv("CODEX_SANDBOX") == "seatbelt")
+                if skill_reader:
+                    result["skill_reader"] = eval_skill_reader.SERVER
                 answer, result["usage"] = run_local_agent(runtime, target, trial, workspace, logs,
-                                                          case.prompt, suite.timeout)
+                                                          case.prompt, suite.timeout, skill_reader=skill_reader)
                 if target and target.kind == "tool":
                     result["tool_calls"] = observed_tool_calls(logs / "trace.jsonl", runtime.backend, target.name)
                 elif target:
-                    result["target_uses"] = skill_evidence(runtime, target, trial, logs)
+                    result["target_uses"] = skill_evidence(runtime, target, trial, logs, skill_reader=skill_reader)
             verifier_env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(trial / "home")}
             grades = [
                 grade(check, index, workspace, answer, logs, verifier_env, suite.timeout)
