@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import eval_skill_reader
 import simple_plugins_evals_agentcore as agentcore
 from trigger_evidence import local_skill_uses, managed_uses, plugin_skills
-from eval_reports import check_name, check_score, gate_exit_code, impact, missed_gates, trigger_summary, write_reports
+from eval_reports import check_name, check_score, gate_exit_code, impact, missed_gates, trigger_summary, verdicts, write_reports
 
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -41,6 +41,7 @@ class Case:
     prompt: str
     checks: list[dict]
     expect_trigger: bool | None = None
+    grading_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -181,7 +182,10 @@ def load_suite(path):
             raise ValueError(f"{case_id} needs a prompt")
         if "expect_trigger" in entry and type(entry["expect_trigger"]) is not bool:
             raise ValueError(f"{case_id}.expect_trigger must be true or false")
-        cases.append(Case(case_id, prompt, checks, entry.get("expect_trigger")))
+        note = entry.get("grading_note")
+        if note is not None and (not isinstance(note, str) or not note.strip()):
+            raise ValueError(f"{case_id}.grading_note must be nonempty text")
+        cases.append(Case(case_id, prompt, checks, entry.get("expect_trigger"), note))
     if not cases:
         raise ValueError("Add at least one case to the suite")
 
@@ -634,6 +638,8 @@ def comparison(target, model, cases, trials):
         selected = [trial for trial in trials if trial["case"] == case.id]
         row = arm_scores(selected)
         row["expect_trigger"] = case.expect_trigger
+        if case.grading_note:
+            row["grading_note"] = case.grading_note
         row["checks"] = []
         for index, spec in enumerate(case.checks):
             check = {"rule": spec}
@@ -652,12 +658,16 @@ def comparison(target, model, cases, trials):
 def finish_run(out, summary, min_with=None, min_delta=None, require_trigger_match=False):
     for backend, run in summary["backends"].items():
         print(f"\n{backend.upper()}")
+        for finding in verdicts(run):
+            print(f"  {finding}")
         total = run["overall"]
         for arm, label in (("without", "Baseline"), ("with", "Enabled")):
             score = total[arm]
             print(f"  {label}: {score['passed']}/{score['total']} trials passed all checks ({score['errors']} errors)")
         for case, row in run["cases"].items():
             print(f"  {case} · {impact(row)}")
+            if row.get("grading_note"):
+                print(f"    Grading note · {row['grading_note']}")
             for check in row["checks"]:
                 base = check_score(row, "without", check["without"])
                 enabled = check_score(row, "with", check["with"])
@@ -789,6 +799,8 @@ def main():
                 if case.expect_trigger is not None:
                     expectation = " · call expected" if case.expect_trigger else " · skip expected"
                 print(f"  {case.id}: {'; '.join(check_name(check) for check in case.checks)}{expectation}")
+                if case.grading_note:
+                    print(f"    Grading note · {case.grading_note}")
             print(f"Planned agent trials: {count} ({len(backends)} backend(s) × {len(cases)} case(s) "
                   f"× {runs} repetition(s) × 2 arms).")
             return 0

@@ -82,68 +82,79 @@ def _record(calls, request_id, use):
         calls[request_id] = use
 
 
+def _codex_observation(event, files, calls, pending, skill_reader):
+    item = event.get("item", {})
+    reader_call = (skill_reader and item.get("type") == "mcp_tool_call"
+                   and item.get("server") == eval_skill_reader.SERVER
+                   and item.get("tool") == eval_skill_reader.TOOL)
+    if event["type"] == "item.started" and (item.get("type") == "command_execution" or reader_call):
+        pending.add(item["id"])
+    if event["type"] != "item.completed":
+        return
+    if item["type"] == "command_execution":
+        pending.discard(item["id"])
+        use = _shell_read(item["command"], files)
+        if use and item.get("exit_code") != 0:
+            raise IncompleteEvidence
+        _record(calls, item["id"], use)
+    elif reader_call:
+        pending.discard(item["id"])
+        use = _file_read(item["arguments"]["path"], files)
+        if use and (item.get("status") != "completed" or item.get("error")
+                    or not item.get("result") or item["result"].get("isError")):
+            raise IncompleteEvidence
+        _record(calls, item["id"], use)
+    elif item["type"] in {"collab_tool_call", "dynamic_tool_call"}:
+        raise IncompleteEvidence
+
+
+def _claude_use(block, files, skill_ids):
+    tool, args = block["name"], block["input"]
+    if tool == "Skill" and args["skill"] in skill_ids:
+        return f"Skill {args['skill']}"
+    if tool == "Read":
+        return _file_read(args["file_path"], files)
+    if tool == "Bash":
+        return _shell_read(args["command"], files)
+    if tool in {"Agent", "Task"}:
+        raise IncompleteEvidence
+    return None
+
+
 def local_skill_uses(trace, backend, files, skill_ids, *, skill_reader=False):
-    """Count identified Skill requests and reads of the trial's installed SKILL.md files."""
+    """Return confirmed uses, [] for an observed skip, or None for an unknown decision."""
     if not files:
         return None
     calls = {}
     complete = False
+    ambiguous = False
     pending = set()
     try:
         with trace.open(encoding="utf-8") as stream:
             for line in stream:
-                event = json.loads(line)
-                kind = event["type"]
-                if backend == "codex":
-                    item = event.get("item", {})
-                    reader_call = (skill_reader and item.get("type") == "mcp_tool_call"
-                                   and item.get("server") == eval_skill_reader.SERVER
-                                   and item.get("tool") == eval_skill_reader.TOOL)
-                    if kind == "item.started" and (item.get("type") == "command_execution" or reader_call):
-                        pending.add(item["id"])
-                    if kind == "item.completed":
-                        item = event["item"]
-                        if item["type"] == "command_execution":
-                            pending.discard(item["id"])
-                            use = _shell_read(item["command"], files)
-                            if use and item.get("exit_code") != 0:
-                                raise IncompleteEvidence
-                            _record(calls, item["id"], use)
-                        elif reader_call:
-                            pending.discard(item["id"])
-                            path = item["arguments"]["path"]
-                            use = _file_read(path, files)
-                            if use and (item.get("status") != "completed" or item.get("error")
-                                        or not item.get("result") or item["result"].get("isError")):
-                                raise IncompleteEvidence
-                            _record(calls, item["id"], use)
-                        elif item["type"] in {"collab_tool_call", "dynamic_tool_call"}:
-                            raise IncompleteEvidence
-                    if kind.startswith("turn."):
-                        complete = kind == "turn.completed"
-                elif backend == "claude":
-                    if kind == "assistant":
+                try:
+                    event = json.loads(line)
+                    kind = event["type"]
+                    if backend == "codex":
+                        _codex_observation(event, files, calls, pending, skill_reader)
+                        if kind.startswith("turn."):
+                            complete = kind == "turn.completed"
+                    elif backend == "claude" and kind == "assistant":
                         for block in event["message"]["content"]:
-                            if block["type"] != "tool_use":
-                                continue
-                            tool, args = block["name"], block["input"]
-                            use = None
-                            if tool == "Skill":
-                                name = args["skill"]
-                                if name in skill_ids:
-                                    use = f"Skill {name}"
-                            elif tool == "Read":
-                                use = _file_read(args["file_path"], files)
-                            elif tool == "Bash":
-                                use = _shell_read(args["command"], files)
-                            elif tool in {"Agent", "Task"}:
-                                raise IncompleteEvidence
-                            _record(calls, block["id"], use)
-                    if kind == "result":
+                            try:
+                                if block["type"] == "tool_use":
+                                    _record(calls, block["id"], _claude_use(block, files, skill_ids))
+                            except (ValueError, KeyError, TypeError, AttributeError):
+                                ambiguous = True
+                    elif backend == "claude" and kind == "result":
                         complete = event.get("subtype") == "success" and not event.get("is_error")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return None
-    return list(calls.values()) if complete and not pending else None
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    ambiguous = True
+    except (OSError, UnicodeError):
+        ambiguous = True
+    if calls:
+        return list(calls.values())
+    return [] if complete and not pending and not ambiguous else None
 
 
 def _managed_use(start, fragments, skill_name, skill_path, server):
@@ -177,6 +188,7 @@ def managed_uses(trace, *, skill_name=None, skill_path=None, server=None):
     role = None
     complete = False
     saw_request = False
+    ambiguous = False
     try:
         with trace.open(encoding="utf-8") as stream:
             for line in stream:
@@ -202,8 +214,11 @@ def managed_uses(trace, *, skill_name=None, skill_path=None, server=None):
                     block = pending.pop(event["contentBlockStop"]["contentBlockIndex"], None)
                     if block:
                         start, fragments = block
-                        use = _managed_use(start, fragments, skill_name, skill_path, server)
-                        _record(calls, start["toolUseId"], use)
+                        try:
+                            use = _managed_use(start, fragments, skill_name, skill_path, server)
+                            _record(calls, start["toolUseId"], use)
+                        except (ValueError, KeyError, TypeError, AttributeError):
+                            ambiguous = True
                 elif "messageStop" in event:
                     stop = event["messageStop"]["stopReason"]
                     if pending or role is None or (stop == "tool_use" and not saw_request):
@@ -214,4 +229,4 @@ def managed_uses(trace, *, skill_name=None, skill_path=None, server=None):
                     raise IncompleteEvidence
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    return list(calls.values()) if complete and not pending else None
+    return list(calls.values()) if complete and not pending and (calls or not ambiguous) else None
