@@ -730,6 +730,7 @@ def main():
                         help="Evaluate one backend, both local CLIs, or all three (default: codex)")
     parser.add_argument("--case", action="append", help="Run only this case ID. Repeat to select several.")
     parser.add_argument("--runs", type=int, help="Trials per case per arm")
+    parser.add_argument("--max-trials", type=int, help="Reject plans exceeding this total across all cases, arms and backends")
     parser.add_argument("--check", action="store_true",
                         help="Validate the suite and print the selected trials without starting agents or verifiers")
     parser.add_argument("--model", help="Model for both arms of a single backend")
@@ -754,6 +755,10 @@ def main():
             raise ValueError("Unknown --case ID")
         groups = {"both": tuple(BACKENDS), "all": ALL_BACKENDS}
         backends = groups.get(args.backend, (args.backend,))
+        count = len(backends) * len(cases) * runs * 2
+        if args.max_trials is not None and count > positive(args.max_trials, "--max-trials"):
+            raise ValueError(f"Plan needs {count} agent trials, exceeding --max-trials {args.max_trials}. "
+                             "Select fewer cases, repetitions or backends, or raise the budget.")
         if args.require_trigger_match:
             if not any(case.expect_trigger is not None for case in cases):
                 raise ValueError("--require-trigger-match needs a selected case with expect_trigger")
@@ -784,7 +789,6 @@ def main():
                 if case.expect_trigger is not None:
                     expectation = " · call expected" if case.expect_trigger else " · skip expected"
                 print(f"  {case.id}: {'; '.join(check_name(check) for check in case.checks)}{expectation}")
-            count = len(backends) * len(cases) * runs * 2
             print(f"Planned agent trials: {count} ({len(backends)} backend(s) × {len(cases)} case(s) "
                   f"× {runs} repetition(s) × 2 arms).")
             return 0

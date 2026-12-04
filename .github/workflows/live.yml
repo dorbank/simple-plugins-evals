@@ -4,13 +4,28 @@ on:
   workflow_dispatch:
     inputs:
       backend:
-        description: Runtime for the duplicate-charge pair
+        description: Runtime for the paired evaluation
         required: true
         type: choice
         options:
           - codex
           - claude
           - agentcore
+      suite:
+        description: Path to a committed eval suite
+        type: string
+        default: demo/portable.json
+        required: true
+      runs:
+        description: Repetitions per case and arm
+        type: number
+        default: 1
+        required: true
+      max_trials:
+        description: Total agent budget across baseline and enabled arms
+        type: number
+        default: 12
+        required: true
 
 permissions:
   contents: read
@@ -18,10 +33,15 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 35
     permissions:
       contents: read
       id-token: write
+    env:
+      EVAL_SUITE: ${{ inputs.suite }}
+      EVAL_BACKEND: ${{ inputs.backend }}
+      EVAL_RUNS: ${{ inputs.runs }}
+      EVAL_MAX_TRIALS: ${{ inputs.max_trials }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,6 +49,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      - name: Validate suite and budget before starting agents
+        run: |
+          python simple_plugins_evals.py "$EVAL_SUITE" --backend "$EVAL_BACKEND" \
+            --runs "$EVAL_RUNS" --max-trials "$EVAL_MAX_TRIALS" --require-trigger-match --check
       - if: inputs.backend == 'codex'
         run: npm install --global @openai/codex
       - if: inputs.backend == 'claude'
@@ -40,15 +64,15 @@ jobs:
         with:
           role-to-assume: ${{ vars.AGENTCORE_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-      - name: Compare one baseline and one enabled response
+      - name: Compare baseline and enabled outcomes and trigger decisions
         env:
-          EVAL_BACKEND: ${{ inputs.backend }}
           CODEX_API_KEY: ${{ inputs.backend == 'codex' && secrets.OPENAI_API_KEY || '' }}
           ANTHROPIC_API_KEY: ${{ inputs.backend == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           AGENTCORE_HARNESS_ARN: ${{ vars.AGENTCORE_HARNESS_ARN }}
         run: |
-          python simple_plugins_evals.py demo/portable.json --backend "$EVAL_BACKEND" \
-            --case duplicate-charge --runs 1 --min-with 1 --min-delta 0 --out results
+          python simple_plugins_evals.py "$EVAL_SUITE" --backend "$EVAL_BACKEND" \
+            --runs "$EVAL_RUNS" --max-trials "$EVAL_MAX_TRIALS" \
+            --require-trigger-match --min-with 1 --min-delta 0 --out results
       - if: ${{ !cancelled() && hashFiles('results/summary.md') != '' }}
         run: cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ !cancelled() && hashFiles('results/report.html') != '' }}
