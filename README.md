@@ -1,8 +1,56 @@
 # Simple Plugins Evals
 
-Compare task pass rates with a skill, plugin, or MCP tool disabled and enabled. Get observed trigger counts, false positives, false negatives, an HTML comparison, and Markdown, JSON and JUnit output for CI.
+Ask `Evaluate the <skill-name> skill` in Codex CLI or Claude Code, then choose how many trials to run. The plugin tests the same tasks with and without the skill and tells you **when the agent used it** and **whether it helped**. You can also evaluate plugins and MCP tools.
 
-## Example output
+## Quickstart
+
+### 1. Install once for your CLI
+
+Start with Python 3.10+ on macOS or Linux. Sign in to the CLI you want to test, then run its two install commands in your terminal.
+
+**Codex**
+
+```sh
+codex plugin marketplace add dorbank/simple-plugins-evals
+codex plugin add simple-plugins-evals@plugin-evals
+```
+
+**Claude Code**
+
+```sh
+claude plugin marketplace add dorbank/simple-plugins-evals
+claude plugin install simple-plugins-evals@plugin-evals
+```
+
+### 2. Ask from your project
+
+Start a fresh `codex` or `claude` session in your project and try the bundled example.
+
+> Evaluate the support-policy skill.
+
+For your own skill, replace `support-policy` with its name. The evaluator reuses a matching suite. If it can’t find one, it reads the skill and repo examples, creates test cases and checks, and saves them in your project for the next run. The plugin creates the evaluation folders for you.
+
+### 3. Choose your trial budget
+
+The evaluator asks **“How many trial agents should I run?”** and recommends a number based on the cases. For the bundled demo, reply **“4”**. That covers routing a duplicate charge (use the skill) and copying a reference number (skip it). Each request runs once with the skill and once without it.
+
+A trial is one fresh agent invocation. Six trials can cover three cases once in both conditions. Twelve can repeat those cases twice. You can also include the budget in your first message. Live trials use the CLI you’re chatting in and need access to its model service. Your CLI may ask permission to launch them.
+
+## What you get
+
+| Question | What the report shows |
+| --- | --- |
+| Did the agent use the skill at the right time? | Expected uses, correct skips, unnecessary uses, and missed uses. If the trace leaves a decision unknown, it’s marked unmeasured. |
+| Did it improve the work? | Pass counts with and without the skill, plus which cases improved, regressed, or stayed the same. Both conditions use the same prompts and checks. |
+| Can I see why? | Expand a case in the HTML report to inspect the prompt, acceptance checks, and paired replies. Grading notes identify assumptions or requested work left unscored. |
+
+In the full six-case **recorded** routing example, Codex used the skill on all five routing tasks and skipped it on the copy task. Task passes went from **1/6 to 6/6**. On the duplicate charge, the baseline guessed `billing` with `high` urgency. With the skill, it returned the policy’s required `cedar` and `next-day`. [Recorded routing answers](demo/recordings/routing.json)
+
+The chat gives you a summary and a link to the HTML report. Each run also saves Markdown for CI summaries, JSON results for analysis, and JUnit XML for test dashboards.
+
+To compare the two CLIs, ask **“Evaluate support-policy on Codex and Claude Code.”** To explore the recorded example offline, ask **“Replay the recorded routing demo.”** Claude Code also supports `/simple-plugins-evals:evaluate-plugin`.
+
+## Recorded examples
 
 | Capability | Agent | Baseline passes | Enabled passes | Uses | Triggered trials | TP | FP | FN | TN |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -33,33 +81,9 @@ python3 demo.py pickup --open
 python3 demo.py release --open
 ```
 
-Requires Python 3.10+ on macOS or Linux. Replays run offline. Omit `--open` in CI. On AgentCore, the runner reads Harness stream events and measures a plugin through its published skill. The table above contains live Codex and Claude Code recordings. [AgentCore setup and evidence](docs/agentcore.md#trigger-counts)
+Replays run offline. Omit `--open` in CI.
 
-## Install the evaluator as a plugin
-
-Install from the project's GitHub marketplace. The plugin bundles the Python runner, recorded demos, and a shared `evaluate-plugin` skill. You can start in another project's directory with Python 3.10+ and your usual CLI.
-
-**Codex**
-
-```sh
-codex plugin marketplace add dorbank/simple-plugins-evals
-codex plugin add simple-plugins-evals@plugin-evals
-```
-
-**Claude Code**
-
-```sh
-claude plugin marketplace add dorbank/simple-plugins-evals
-claude plugin install simple-plugins-evals@plugin-evals
-```
-
-Start a new session and ask **“Evaluate the support-policy skill.”** The evaluator recommends four trial agents and asks how many to run on the current CLI. Each agent is one fresh invocation. Each CLI handles a duplicate charge and a reference-copy control with the skill disabled and enabled. The report shows the answers, which checks passed, and when the skill was used. If Codex restricts shell networking, the evaluator requests permission to reach the model service before starting the trials.
-
-When the named skill has no suite, the evaluator reads its instructions and relevant repo examples, creates a minimal fixture and saves a reusable suite under `evals/<skill-name>/`. It proposes ordinary tasks, boundary cases and near-miss controls, with expected trigger decisions and outcome checks for both arms. It explains the recommended budget and waits for your choice before live trials. Six agents can cover three cases once on one backend. Twelve can repeat those cases twice. You can give a budget in the first prompt.
-
-To compare both agents, ask **“Evaluate support-policy on Codex and Claude Code.”** To inspect saved answers offline, ask **“Replay the recorded routing demo.”** In Claude Code you can also invoke `/simple-plugins-evals:evaluate-plugin`.
-
-The suite check is also available directly from a checkout. It validates the selected cases, fixture, and target configuration, including relative MCP script paths, and prints the trial count. It runs offline without starting an agent or a verifier.
+From a checkout, use the suite check to preview a run. It validates the selected cases, fixture, and target configuration, including relative MCP script paths, and prints the trial count. It runs offline without starting an agent or a verifier.
 
 ```sh
 python3 simple_plugins_evals.py demo/plugins/suite.json --backend all --runs 1 --check
@@ -67,7 +91,7 @@ python3 simple_plugins_evals.py demo/plugins/suite.json --backend all --runs 1 -
 
 The installable workflow and separate static check draw on [PluginEval](https://github.com/wshobson/agents/blob/main/docs/plugin-eval.md). For grading, start from a failure you saw in a trace and encode the observable requirement. The pass-rate change in this project comes from applying that check to both arms. [Trace-based evals](https://github.com/wshobson/agents/blob/main/evals/README.md#trace-based-evals)
 
-## Run it live
+## Run the evaluator from a checkout
 
 ```sh
 python3 simple_plugins_evals.py demo/portable.json --backend both --case duplicate-charge --runs 1
@@ -92,7 +116,7 @@ AgentCore integration tests cover the SDK request and streamed activation eviden
 | An MCP tool | [Replacement pickup](demo/tools/suite.json) | The answer includes values obtainable from dispatch. Use stdio for local CLIs and a hosted equivalent for AgentCore. |
 | A change on disk | [Dispatcher fixture](demo/suite.json) | The local agent writes the expected JSON and the dispatcher accepts it. |
 
-Copy a suite, point `workspace` at your fixture, and keep the capability and grading data outside it. Paths are relative to the suite. A portable case can be as small as this one.
+To author a suite by hand, copy an example, point `workspace` at your fixture, and keep the capability and grading data outside it. Paths are relative to the suite. A portable case can be as small as this one.
 
 ```json
 {
