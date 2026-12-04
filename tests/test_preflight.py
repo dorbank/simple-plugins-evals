@@ -20,6 +20,19 @@ class PreflightTests(unittest.TestCase):
             self.assertIn("Planned agent trials: 24", run.stdout)
             self.assertFalse((Path(tmp) / ".eval-results").exists())
 
+    def test_budget_applies_to_both_arms_and_all_selected_backends_before_launch(self):
+        args = [sys.executable, ROOT / "simple_plugins_evals.py", ROOT / "demo/portable.json",
+                "--backend", "both", "--case", "duplicate-charge", "--runs", "2"]
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode in ([], ["--check"]):
+                run = subprocess.run([*args, *mode, "--max-trials", "7"], cwd=tmp, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 2)
+                self.assertIn("Plan needs 8 agent trials", run.stderr)
+                self.assertFalse((Path(tmp) / ".eval-results").exists())
+            run = subprocess.run([*args, "--check", "--max-trials", "8"], cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("Planned agent trials: 8", run.stdout)
+
     def test_network_restricted_live_codex_stops_before_setup_or_trials(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = subprocess.run([sys.executable, ROOT / "simple_plugins_evals.py", ROOT / "demo/portable.json"],

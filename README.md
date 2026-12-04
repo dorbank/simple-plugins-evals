@@ -53,7 +53,9 @@ claude plugin marketplace add dorbank/simple-plugins-evals
 claude plugin install simple-plugins-evals@plugin-evals
 ```
 
-Start a new session and ask **“Evaluate the support-policy skill.”** In Codex this runs four fresh Codex trials. In Claude Code it runs four fresh Claude trials. Each CLI handles a duplicate charge and a reference-copy control with the skill disabled and enabled. The report shows the answers, which checks passed, and when the skill was used. If Codex restricts shell networking, the evaluator requests permission to reach the model service before starting the trials.
+Start a new session and ask **“Evaluate the support-policy skill.”** The evaluator recommends four trial agents and asks how many to run on the current CLI. Each agent is one fresh invocation. Each CLI handles a duplicate charge and a reference-copy control with the skill disabled and enabled. The report shows the answers, which checks passed, and when the skill was used. If Codex restricts shell networking, the evaluator requests permission to reach the model service before starting the trials.
+
+When the named skill has no suite, the evaluator reads its instructions and relevant repo examples, creates a minimal fixture and saves a reusable suite under `evals/<skill-name>/`. It proposes ordinary tasks, boundary cases and near-miss controls, with expected trigger decisions and outcome checks for both arms. It explains the recommended budget and waits for your choice before live trials. Six agents can cover three cases once on one backend. Twelve can repeat those cases twice. You can give a budget in the first prompt.
 
 To compare both agents, ask **“Evaluate support-policy on Codex and Claude Code.”** To inspect saved answers offline, ask **“Replay the recorded routing demo.”** In Claude Code you can also invoke `/simple-plugins-evals:evaluate-plugin`.
 
@@ -140,7 +142,7 @@ Both thresholds apply **to every case on every selected backend**. Here at least
 - `junit.xml` records missed gates as failures and incomplete comparisons as errors.
 - `summary.json` contains per-trial outcomes, checks, and usage when available. Live trial directories hold the full trace and final answer.
 
-Pushes and pull requests run tests and a credential-free replay. To evaluate the current capability against fresh model responses, choose **Actions → Live eval → Run workflow** and select a backend. Configure the repo secret `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` for its CLI. For AgentCore, configure GitHub OIDC and the repository variables `AGENTCORE_ROLE_ARN`, `AGENTCORE_HARNESS_ARN`, and `AWS_REGION`. Both workflows save comparison artifacts. [CI workflow](.github/workflows/tests.yml) · [Live workflow](.github/workflows/live.yml)
+Pushes and pull requests run tests and a credential-free replay. To evaluate the current capability against fresh model responses, choose **Actions → Live eval → Run workflow** and select a backend and committed suite. Live CI defaults to one repetition per arm with a ceiling of 12 total agents. The six-case bundled suite uses all 12. Adjust the workflow inputs for a different suite or sampling depth. The runner rejects an over-budget plan before any model calls. This smoke test gates trigger matches, enabled outcomes and regressions; inspect per-case deltas to judge improvement. Configure the repo secret `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` for its CLI. For AgentCore, configure GitHub OIDC and the repository variables `AGENTCORE_ROLE_ARN`, `AGENTCORE_HARNESS_ARN`, and `AWS_REGION`. Both workflows save comparison artifacts. [CI workflow](.github/workflows/tests.yml) · [Live workflow](.github/workflows/live.yml)
 
 Local skills, plugins, MCP servers, and verifier commands should be trusted. For an independent code verifier, keep it outside the writable fixture. Reports include prompts and excerpts of answers. Review them before sharing your own workloads.
 
