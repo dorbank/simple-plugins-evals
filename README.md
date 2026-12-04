@@ -116,6 +116,8 @@ Use `target.plugins` to map `codex` and `claude` to their native bundles. Use `t
 | `json_file` | A workspace file contains the expected JSON. |
 | `command` | A trusted command exits zero in the trial workspace. |
 
+For generated suites, challenge each grader with a valid alternative and record any remaining assumption or unscored deliverable in the case's optional `grading_note`. Offline preflight and reports surface the note alongside the checks. Reports give separate verdicts for activation and task pass rates. A confirmed use establishes activation even when other local tool activity is opaque. An ambiguous trace with no confirmed use leaves activation unmeasured.
+
 Each local trial gets a fresh workspace. Codex and token-authenticated Claude runs also get a fresh config directory. Native Claude sign-in uses restricted mode and a trial-local plugin for the skill. Managed trials use a new session and actor. The target is enabled in one arm, and trial order alternates across repetitions. Pin each backend’s model with the suite’s `models` map, or use `--model` for one backend.
 
 ## Use it in CI

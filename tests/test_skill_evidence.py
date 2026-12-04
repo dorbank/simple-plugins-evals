@@ -32,6 +32,30 @@ class EvidenceTests(unittest.TestCase):
         self.assertIsNone(run("python3 go.py"))
         self.assertIsNone(run(f"cat {self.file}", end=False))
 
+    def test_opaque_commands_do_not_hide_a_confirmed_read_in_either_order(self):
+        def command(key, cmd, code=0):
+            return {"type": "item.completed", "item": {"id": key, "type": "command_execution",
+                                                       "command": cmd, "exit_code": code}}
+
+        files = {self.file: "support-policy"}
+        read = command("read", f"cat {self.file}")
+        opaque = command("opaque", "python3 check.py")
+        done = {"type": "turn.completed"}
+        for events in ([opaque, read, done], [read, opaque, done], [read, read, opaque, done]):
+            self.assertEqual(local_skill_uses(self.write(events), "codex", files, set()),
+                             ["read support-policy/SKILL.md"])
+        self.assertIsNone(local_skill_uses(self.write([opaque, done]), "codex", files, set()))
+        failed = command("failed", f"cat {self.file}", 1)
+        self.assertIsNone(local_skill_uses(self.write([failed, done]), "codex", files, set()))
+
+    def test_claude_tool_blocks_preserve_positive_evidence_next_to_opaque_commands(self):
+        opaque = {"type": "tool_use", "name": "Bash", "input": {"command": "python3 check.py"}, "id": "a"}
+        read = {"type": "tool_use", "name": "Read", "input": {"file_path": str(self.file)}, "id": "b"}
+        for blocks, expected in [([opaque], None), ([opaque, read], ["read support-policy/SKILL.md"]),
+                                 ([read, opaque], ["read support-policy/SKILL.md"])]:
+            events = [{"type": "assistant", "message": {"content": blocks}}, {"type": "result", "subtype": "success"}]
+            self.assertEqual(local_skill_uses(self.write(events), "claude", {self.file: "support-policy"}, set()), expected)
+
     def test_claude_plugin_namespace_and_distinct_request_ids(self):
         def call(name, skill, request):
             return {"type": "tool_use", "name": name, "input": {"skill": skill}, "id": request}

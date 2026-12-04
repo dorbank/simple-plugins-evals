@@ -76,7 +76,7 @@ def trigger_summary(trials, expected):
         if trial["arm"] != "with":
             continue
         calls = trial.get("target_uses", trial.get("tool_calls"))
-        if calls is None or trial["status"] == "error":
+        if calls is None or (trial["status"] == "error" and not calls):
             counts["unknown"] += 1
             continue
         counts["observed"] += 1
@@ -86,6 +86,35 @@ def trigger_summary(trials, expected):
             decision = ("tp" if calls else "fn") if expected else ("fp" if calls else "tn")
             counts[decision] += 1
     return counts
+
+
+def verdicts(run):
+    """Summarize labeled activation decisions separately from aggregate task passes."""
+    labeled = [row for row in run["cases"].values() if row.get("expect_trigger") is not None]
+    total = sum(row["with"]["total"] for row in labeled)
+    matches = sum(row["triggers"]["tp"] + row["triggers"]["tn"] for row in labeled)
+    misses = sum(row["triggers"]["fp"] + row["triggers"]["fn"] for row in labeled)
+    activation = "Activation expectations were not set."
+    if total:
+        activation = f"Activation matched expectations in {matches}/{total} labeled trials."
+        if misses:
+            activation += f" {misses} mismatched."
+        if total > matches + misses:
+            activation += f" {total - matches - misses} unmeasured."
+
+    scores = run["overall"]
+    base, enabled = scores["without"], scores["with"]
+    if scores["delta"] is None:
+        outcome = "Task pass-rate comparison is incomplete."
+    elif scores["delta"] == 0:
+        outcome = "Task pass rate was unchanged."
+    elif scores["delta"] > 0:
+        outcome = "Task pass rate increased."
+    else:
+        outcome = "Task pass rate decreased."
+    outcome += (f' Baseline {base["passed"]}/{base["total"]} passed,'
+                f' enabled {enabled["passed"]}/{enabled["total"]} passed.')
+    return activation, outcome
 
 
 def _trigger_note(row):
@@ -123,7 +152,7 @@ def _trigger_table(summary):
 TRIGGER_HEADERS = ["Backend", "Observed uses", "Trials triggered", "Expected uses (TP)", "Unneeded uses (FP)",
                    "Missed uses (FN)", "Correct skips (TN)", "Unmeasured trials"]
 TRIGGER_NOTE = ("Enabled trials only. One or more observed uses of the target count as one triggered trial. "
-                "Each labeled trial expects a call or a skip. A dash means there were no observed trials for that count.")
+                "Counts include confirmed uses. Additional uses can be unobserved. Each labeled trial expects a call or a skip. A dash means there were no observed trials for that count.")
 
 
 def check_score(row, arm, grade):
@@ -169,7 +198,9 @@ def gate_exit_code(summary, min_with=None, min_delta=None, require_trigger_match
 def _gate_text(summary, min_with, min_delta, require_trigger_match):
     status = gate_exit_code(summary, min_with, min_delta, require_trigger_match)
     if status == 2:
-        return "Run error", "A trial or required trigger observation was incomplete."
+        if any(row["delta"] is None for run in summary["backends"].values() for row in run["cases"].values()):
+            return "Run error", "A task comparison was incomplete."
+        return "Activation gate incomplete", "At least one required activation decision was unmeasured."
     thresholds = []
     if min_with is not None:
         thresholds.append(f"enabled pass rate ≥ {_percent(min_with)}")
@@ -180,7 +211,8 @@ def _gate_text(summary, min_with, min_delta, require_trigger_match):
     if not thresholds:
         return None, None
     rule = "Each case requires " + " and ".join(thresholds) + "."
-    return ("Gate failed" if status == 1 else "Gate passed"), rule
+    gate = "Activation gate" if require_trigger_match and min_with is None and min_delta is None else "Gate"
+    return gate + (" failed" if status == 1 else " passed"), rule
 
 
 def _provenance(summary):
@@ -236,6 +268,9 @@ def _markdown(summary, min_with, min_delta, require_trigger_match):
     mode, source = _provenance(summary)
     lines = [f"# {_md(_title(summary))}", "", f"**{mode}** · {source}. {_sample_note(summary)}", ""]
     gate, note = _gate_text(summary, min_with, min_delta, require_trigger_match)
+    for backend, run in summary["backends"].items():
+        activation, outcome = verdicts(run)
+        lines.extend([f"### {_md(_name(backend))}", "", activation, "", outcome, ""])
     if gate:
         lines.extend([f"**{gate}** · {note}", ""])
     lines.extend(["| Backend | Baseline passes | Enabled passes | Change |",
@@ -265,6 +300,12 @@ def _markdown(summary, min_with, min_delta, require_trigger_match):
             for check in row.get("checks", []):
                 lines.append(f'| {_md(case)} | {_md(_name(backend))} | {_md(check_name(check["rule"]))} | '
                              f'{check_score(row, "without", check["without"])} | {check_score(row, "with", check["with"])} |')
+    notes = [(case, row["grading_note"]) for run in summary["backends"].values()
+             for case, row in run["cases"].items() if row.get("grading_note")]
+    if notes:
+        lines.extend(["", "### Grading notes", ""])
+        for case, note in dict.fromkeys(notes):
+            lines.append(f"- **{_md(case)}** · {_md(note)}")
     return "\n".join(lines) + "\n"
 
 
@@ -466,7 +507,7 @@ def _trial_card(out, label, trial):
         checks.append(f'<li><span>{outcome}</span> · {text}{detail}</li>')
     checklist = '<ul class="checks">' + "".join(checks) + "</ul>" if checks else ""
     calls = trial.get("target_uses", trial.get("tool_calls"))
-    if calls is not None and status != "error":
+    if calls or (calls is not None and status != "error"):
         observed = ", ".join(escape(name) for name in calls) if calls else "None"
         checklist += f'<p class="section-note">Observed target uses · {observed}</p>'
     excerpt = trial.get("error") if status == "error" else _answer_excerpt(out, trial)
@@ -504,6 +545,8 @@ def _case_rows(out, summary, case_names, min_with, min_delta, require_trigger_ma
                 pairs.append(f'<h3 class="pair-key">{runtime} · Acceptance checks</h3>')
                 checks = [[check_name(check["rule"]), check_score(row, "without", check["without"]),
                            check_score(row, "with", check["with"])] for check in row.get("checks", [])]
+                if row.get("grading_note"):
+                    pairs.append(f'<p class="section-note">Grading note · {escape(row["grading_note"])}</p>')
                 if checks:
                     pairs.append(_html_table(["Test", "Baseline", "Enabled"], checks, "checks-table"))
                 pairs.append(f'<p class="section-note">{escape(_trigger_note(row))}</p>')
@@ -536,6 +579,10 @@ def _html(out, summary, min_with, min_delta, require_trigger_match):
     rows = _case_rows(out, summary, case_names, min_with, min_delta, require_trigger_match)
     gate, gate_note = _gate_text(summary, min_with, min_delta, require_trigger_match)
     gate_html = f'<div class="gate"><strong>{gate}</strong><span>{gate_note}</span></div>' if gate else ""
+    findings = []
+    for backend, run in backends.items():
+        activation, outcome = verdicts(run)
+        findings.append(f"<h2>{escape(_name(backend))}</h2><p>{escape(activation)}</p><p>{escape(outcome)}</p>")
     title = escape(_title(summary))
     mode, source = _provenance(summary)
     trigger_rows = _trigger_table(summary)
@@ -546,7 +593,7 @@ def _html(out, summary, min_with, min_delta, require_trigger_match):
 <title>{title} · Simple Plugins Evals</title><style>{STYLE}</style></head>
 <body><div class="shell"><div class="mast"><span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span>Simple Plugins Evals</span><span class="pill">{mode}</span></div>
 <main><header><p class="kicker">Capability comparison</p><h1>{title}</h1>
-<p class="meta"><span>{source}</span><span>{_plural(len(case_names), "case")}</span><span>{_plural(summary["runs_per_arm"], "trial")} per case and arm</span></p></header>
+<p class="meta"><span>{source}</span><span>{_plural(len(case_names), "case")}</span><span>{_plural(summary["runs_per_arm"], "trial")} per case and arm</span></p>{"".join(findings)}</header>
 <section class="overview" aria-labelledby="overall"><h2 id="overall">Trials passing every acceptance check</h2>{lanes}</section>
 <p class="section-note">Baseline runs have the target disabled. Enabled runs have it available. Change is measured in percentage points.</p>{gate_html}
 <section aria-labelledby="triggers"><div class="section-head"><h2 id="triggers">Target use</h2></div>{triggers}</section>

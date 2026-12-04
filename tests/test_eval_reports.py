@@ -4,7 +4,7 @@ import unittest
 from xml.etree import ElementTree as ET
 
 from eval_reports import gate_exit_code, write_reports
-from simple_plugins_evals import arm_scores
+from simple_plugins_evals import Case, arm_scores, comparison
 
 
 class ReportTests(unittest.TestCase):
@@ -62,6 +62,25 @@ class ReportTests(unittest.TestCase):
         failure = xml.findtext(".//testcase/failure")
         self.assertIn("Enabled 0% below 75%", failure)
         self.assertIn("Change 0 pp below +25 pp", failure)
+
+    def test_trigger_gate_and_task_verdicts_remain_independent(self):
+        case = Case("route", "Route ticket", [{"output_json": {"equals": {}}}], True,
+                    "The requested audit log is unscored.")
+        self.trials[1].update(target_uses=["read SKILL.md"], status="fail")
+        for trial in self.trials:
+            trial["checks"][0]["passed"] = False
+        for calls, decision in [(["read SKILL.md"], "Activation matched expectations in 1/1"),
+                                (None, "1 unmeasured")]:
+            self.trials[1]["target_uses"] = calls
+            run = comparison("policy", None, [case], self.trials)
+            summary = {"backends": {"codex": run}, "runs_per_arm": 1}
+            write_reports(self.out, summary, require_trigger_match=True)
+            for name in ("report.html", "summary.md"):
+                report = (self.out / name).read_text()
+                self.assertIn(decision, report)
+                self.assertIn("Task pass rate was unchanged. Baseline 0/1 passed, enabled 0/1 passed.", report)
+                self.assertIn(case.grading_note, report)
+            self.assertEqual(gate_exit_code(summary, require_trigger_match=True), 0 if calls else 2)
 
     def test_runtime_error_suppresses_delta_and_is_distinct_from_failure(self):
         self.trials[1].update(status="error", error="Tool failure\x00<example>")

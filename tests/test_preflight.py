@@ -20,6 +20,25 @@ class PreflightTests(unittest.TestCase):
             self.assertIn("Planned agent trials: 24", run.stdout)
             self.assertFalse((Path(tmp) / ".eval-results").exists())
 
+    def test_grading_note_is_validated_and_visible_before_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "fixture").mkdir()
+            (folder / "policy").mkdir()
+            (folder / "policy" / "SKILL.md").write_text("---\nname: policy\ndescription: test policy\n---\n")
+            case = {"id": "example", "prompt": "Find a value", "checks": [{"output_contains": "42"}]}
+            path = folder / "suite.json"
+            for note, code in [("The requested test coverage is unscored.", 0), (["invalid"], 2)]:
+                case["grading_note"] = note
+                path.write_text(json.dumps({"target": {"skill": "policy"}, "workspace": "fixture", "cases": [case]}))
+                result = subprocess.run([sys.executable, ROOT / "simple_plugins_evals.py", path, "--check"],
+                                        cwd=tmp, capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, result.stderr)
+                if code:
+                    self.assertIn("grading_note", result.stderr)
+                else:
+                    self.assertIn(note, result.stdout)
+
     def test_budget_applies_to_both_arms_and_all_selected_backends_before_launch(self):
         args = [sys.executable, ROOT / "simple_plugins_evals.py", ROOT / "demo/portable.json",
                 "--backend", "both", "--case", "duplicate-charge", "--runs", "2"]
