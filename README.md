@@ -53,7 +53,9 @@ claude plugin marketplace add dorbank/simple-plugins-evals
 claude plugin install simple-plugins-evals@plugin-evals
 ```
 
-Start a new session and ask **“Use the evaluate-plugin skill to replay the Release Desk demo and show me the failed baseline check.”** In Claude Code you can also use `/simple-plugins-evals:evaluate-plugin`. For your own plugin, try **“Turn this publishing failure into a regression case and check the suite for Codex and Claude Code.”** The skill uses the same runner and report formats as CI. AgentCore remains a remote evaluation target.
+Start a new session and ask **“Evaluate the support-policy skill.”** In Codex this runs four fresh Codex trials. In Claude Code it runs four fresh Claude trials. Each CLI handles a duplicate charge and a reference-copy control with the skill disabled and enabled. The report shows the answers, which checks passed, and when the skill was used. If Codex restricts shell networking, the evaluator requests permission to reach the model service before starting the trials.
+
+To compare both agents, ask **“Evaluate support-policy on Codex and Claude Code.”** To inspect saved answers offline, ask **“Replay the recorded routing demo.”** In Claude Code you can also invoke `/simple-plugins-evals:evaluate-plugin`.
 
 The suite check is also available directly from a checkout. It validates the selected cases, fixture, and target configuration, including relative MCP script paths, and prints the trial count. It runs offline without starting an agent or a verifier.
 

@@ -1,6 +1,6 @@
 {
   "name": "simple-plugins-evals",
-  "version": "0.6.0",
+  "version": "0.6.2",
   "description": "Create and run paired evaluations for agent skills, plugins and MCP tools.",
   "author": {
     "name": "dorbank"

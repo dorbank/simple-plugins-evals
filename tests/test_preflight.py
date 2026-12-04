@@ -14,9 +14,19 @@ class PreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             run = subprocess.run([sys.executable, ROOT / "simple_plugins_evals.py", ROOT / "demo/plugins/suite.json",
                                   "--backend", "all", "--runs", "2", "--check"], cwd=tmp,
-                                 env={"HOME": tmp, "PATH": ""}, capture_output=True, text=True)
+                                 env={"HOME": tmp, "PATH": "", "CODEX_SANDBOX_NETWORK_DISABLED": "1"},
+                                 capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("Planned agent trials: 24", run.stdout)
+            self.assertFalse((Path(tmp) / ".eval-results").exists())
+
+    def test_network_restricted_live_codex_stops_before_setup_or_trials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = subprocess.run([sys.executable, ROOT / "simple_plugins_evals.py", ROOT / "demo/portable.json"],
+                                 cwd=tmp, env={"HOME": tmp, "PATH": "", "CODEX_SANDBOX_NETWORK_DISABLED": "1"},
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 2)
+            self.assertIn("Request network permission", run.stderr)
             self.assertFalse((Path(tmp) / ".eval-results").exists())
 
     def test_missing_relative_tool_script_fails_before_launch(self):
