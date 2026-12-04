@@ -776,6 +776,12 @@ def main():
             print(f"Planned agent trials: {count} ({len(backends)} backend(s) × {len(cases)} case(s) "
                   f"× {runs} repetition(s) × 2 arms).")
             return 0
+        if "codex" in backends and os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED") == "1":
+            raise ValueError(
+                "Live Codex trials need network access to the model service. "
+                "The calling Codex shell has networking disabled. Request network permission "
+                "for the evaluator and retry the same command after approval. No trials started."
+            )
         runtimes = []
         for backend in backends:
             model = args.model or suite.models.get(backend)

@@ -29,6 +29,7 @@ class RunnerTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ.get('PATH', os.defpath)}",
                         OPENAI_API_KEY="fake-openai-key", ANTHROPIC_API_KEY="fake-anthropic-key",
                         CODEX_HOME=str(self.root / "no-real-auth"))
+        self.env.pop("CODEX_SANDBOX_NETWORK_DISABLED", None)  # Offline CLI test doubles.
         self.out = self.root / "results"
 
     def run_suite(self, suite=DEMO, *extra):

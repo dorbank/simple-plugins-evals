@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "simple-plugins-evals"
-version = "0.6.0"
+version = "0.6.2"
 description = "Compare skills, plugins and tools across Codex, Claude Code and Amazon Bedrock AgentCore."
 readme = "README.md"
 requires-python = ">=3.10"
