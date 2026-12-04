@@ -189,6 +189,9 @@ def _provenance(summary):
         return "Recorded replay", "Recorded trials regraded locally"
     if mode in ("demo", "simulated"):
         return "Simulated run", "Illustrative outcomes from a simulation"
+    codex_trials = summary["backends"].get("codex", {}).get("trials", [])
+    if any(trial.get("skill_reader") for trial in codex_trials):
+        return "Live run", "Fresh agent responses. Both Codex arms had the read-only skill file tool"
     return "Live run", "Fresh agent responses"
 
 

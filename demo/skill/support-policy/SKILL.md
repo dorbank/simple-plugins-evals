@@ -1,6 +1,6 @@
 ---
 name: support-policy
-description: Classify fictional support tickets into queues and urgency levels, including requests to route a support ticket.
+description: Look up the queue and urgency for a fictional support ticket. For billing errors (including duplicate charges), lockouts, personal data requests, and feature requests, read the routing rules in this SKILL.md before assigning a queue.
 ---
 
 # Support ticket routing

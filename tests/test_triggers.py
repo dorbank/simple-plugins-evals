@@ -15,7 +15,8 @@ class TriggerTests(unittest.TestCase):
         suite = load_suite(root / "demo/tools/suite.json")
         control = next(case for case in suite.cases if case.expect_trigger is False)
 
-        def agent(runtime, target, trial, workspace, logs, prompt, timeout):
+        def agent(runtime, target, trial, workspace, logs, prompt, timeout, *, skill_reader=False):
+            self.assertFalse(skill_reader)
             events = [{"type": "item.completed", "item": {"type": "mcp_tool_call", "id": "1",
                        "server": target.name, "tool": "lookup_dispatch"}}, {"type": "turn.completed"}]
             (logs / "trace.jsonl").write_text("\n".join(json.dumps(event) for event in events))

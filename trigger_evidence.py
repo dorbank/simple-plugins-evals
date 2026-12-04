@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import shlex
 
+import eval_skill_reader
+
 
 class IncompleteEvidence(ValueError):
     pass
@@ -80,7 +82,7 @@ def _record(calls, request_id, use):
         calls[request_id] = use
 
 
-def local_skill_uses(trace, backend, files, skill_ids):
+def local_skill_uses(trace, backend, files, skill_ids, *, skill_reader=False):
     """Count identified Skill requests and reads of the trial's installed SKILL.md files."""
     if not files:
         return None
@@ -93,14 +95,26 @@ def local_skill_uses(trace, backend, files, skill_ids):
                 event = json.loads(line)
                 kind = event["type"]
                 if backend == "codex":
-                    if kind == "item.started" and event["item"]["type"] == "command_execution":
-                        pending.add(event["item"]["id"])
+                    item = event.get("item", {})
+                    reader_call = (skill_reader and item.get("type") == "mcp_tool_call"
+                                   and item.get("server") == eval_skill_reader.SERVER
+                                   and item.get("tool") == eval_skill_reader.TOOL)
+                    if kind == "item.started" and (item.get("type") == "command_execution" or reader_call):
+                        pending.add(item["id"])
                     if kind == "item.completed":
                         item = event["item"]
                         if item["type"] == "command_execution":
                             pending.discard(item["id"])
                             use = _shell_read(item["command"], files)
                             if use and item.get("exit_code") != 0:
+                                raise IncompleteEvidence
+                            _record(calls, item["id"], use)
+                        elif reader_call:
+                            pending.discard(item["id"])
+                            path = item["arguments"]["path"]
+                            use = _file_read(path, files)
+                            if use and (item.get("status") != "completed" or item.get("error")
+                                        or not item.get("result") or item["result"].get("isError")):
                                 raise IncompleteEvidence
                             _record(calls, item["id"], use)
                         elif item["type"] in {"collab_tool_call", "dynamic_tool_call"}:
